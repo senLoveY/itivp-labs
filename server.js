@@ -12,7 +12,6 @@ const swaggerUi = require('swagger-ui-express');
 const app = express();
 const port = process.env.PORT || 3000;
 
-// API parses its own JSON and always returns JSON errors, independently of EJS.
 app.use('/api', require('./routes/api'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -38,7 +37,6 @@ const dbLogger = async (req, res, next) => {
 };
 app.use(dbLogger);
 
-// A single specification for PZ2: no duplicate legacy CRUD routes.
 const swaggerDocs = {
     ...require('./openapi.pz22.json'),
     servers: [{ url: 'http://localhost:' + port }]
