@@ -11,6 +11,22 @@ const swaggerUi = require('swagger-ui-express');
 
 const app = express();
 const port = process.env.PORT || 3000;
+const clientDirectory = path.join(__dirname, 'client', 'dist');
+
+// React собирается отдельно. Статические файлы не требуют обращения к БД.
+app.use(express.static(clientDirectory, { index: false }));
+const sendClient = (req, res, next) => {
+    res.sendFile(path.join(clientDirectory, 'index.html'), error => {
+        if (error) next(error);
+    });
+};
+
+// Адреса /profile и /tweets существовали в ПЗ1 как JSON API.
+// Для браузера отдаём React, а прежние JSON-запросы оставляем совместимыми.
+app.get(['/profile', '/tweets', '/tweets/:id'], (req, res, next) => {
+    if ((req.get('Accept') || '').includes('text/html')) return sendClient(req, res, next);
+    next();
+});
 
 app.use('/api', require('./routes/api'));
 app.use(express.json());
@@ -470,29 +486,27 @@ app.delete('/tweets/:id', verifyToken, isNotBanned, async (req, res) => {
     }
 });
 
-app.get('/login', (req, res) => {
-    res.render('login', { title: 'Вход', authPage: true });
-});
+app.get(['/login', '/', '/tweets', '/tweets/:id', '/about'], sendClient);
 
 app.get('/api-ui', (req, res) => res.redirect('/'));
 
-app.get('/', (req, res) => {
-    res.render('api', { title: 'Лента' });
-});
-
-app.get('/item/:id', async (req, res, next) => {
-    try {
-        const tweet = await Tweet.findByPk(req.params.id);
-        if (!tweet) return next();
-        res.render('item', { title: 'Публикация', tweet });
-    } catch (error) { next(error); }
-});
+app.get('/item/:id', (req, res) => res.redirect('/tweets/' + encodeURIComponent(req.params.id)));
 
 app.get('/add', (req, res) => res.redirect('/'));
 app.post('/add', (req, res) => res.status(410).json({ error: 'Используйте POST /api/tweets с JWT.' }));
 
 app.get('/500-demo', (req, res, next) => {
     next(new Error("Демонстрация работы middleware для перехвата 500 ошибки!"));
+});
+
+// Незнакомые адреса страниц обрабатывает маршрут * в React Router.
+// Не подменяем HTML-страницей ошибки API и отсутствующие статические файлы.
+app.use((req, res, next) => {
+    if (req.method === 'GET' && (req.get('Accept') || '').includes('text/html') &&
+        !/^\/(api|auth|assets)(\/|$)/.test(req.path)) {
+        return sendClient(req, res, next);
+    }
+    next();
 });
 
 app.use((req, res) => {

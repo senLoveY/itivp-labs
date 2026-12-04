@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
     "start:pz22": "node --env-file=.env.pz22 server.js",
     "dev:pz22": "node --env-file=.env.pz22 node_modules/nodemon/bin/nodemon.js server.js",
     "db:migrate:pz22": "node --env-file=.env.pz22 node_modules/sequelize-cli/lib/sequelize db:migrate --env pz22",

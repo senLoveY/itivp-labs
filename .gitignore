@@ -18,3 +18,4 @@ coverage/
 .idea/
 
 .env.pz22
+client/dist/

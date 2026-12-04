@@ -41,6 +41,28 @@ after(async () => {
     await sequelize.close();
 });
 
+test('React pages support direct URLs without replacing API responses', async () => {
+    await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    let html;
+    for (const path of ['/', '/login', '/about', '/profile', '/tweets', '/tweets/1', '/unknown/page']) {
+        const response = await fetch(origin + path, { headers: { Accept: 'text/html' } });
+        assert.equal(response.status, 200, path);
+        html = await response.text();
+        assert.match(html, /<div id="root"><\/div>/, path);
+    }
+    const script = /src="([^"]+\.js)"/.exec(html)[1];
+    const asset = await fetch(origin + script);
+    assert.equal(asset.status, 200);
+    assert.match(asset.headers.get('content-type'), /javascript/);
+    const missing = await fetch(origin + '/api/unknown', { headers: { Accept: 'text/html' } });
+    assert.equal(missing.status, 404);
+    assert.match(missing.headers.get('content-type'), /json/);
+    const profile = await fetch(origin + '/profile', { headers: { Accept: 'application/json' } });
+    assert.equal(profile.status, 401);
+    assert.match(profile.headers.get('content-type'), /json/);
+});
+
 test('CRUD, validation, authorization, filters and relations in PostgreSQL', async () => {
     await new Promise(resolve => server.listening ? resolve() : server.once('listening', resolve));
     const create = async suffix => {

@@ -1,0 +1,62 @@
+* { box-sizing: border-box; }
+:root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #252525; background: #f5f5f5; font-size: 15px; line-height: 1.5; }
+/* Ширина страницы остаётся прежней при появлении полосы прокрутки. */
+html { scrollbar-gutter: stable; }
+body { margin: 0; }
+header { background: #fff; border-bottom: 1px solid #e5e5e5; position: sticky; top: 0; z-index: 10; }
+.app-nav { max-width: 1000px; margin: auto; padding: 14px 22px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { color: #222; font-weight: 750; font-size: 21px; text-decoration: none; letter-spacing: -.5px; }
+.app-nav nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.nav-link { padding: 8px 11px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+.nav-link:hover { background: #f5f5f5; }
+.nav-link.active { background: #ececec; color: #222; }
+main { max-width: 680px; margin: 24px auto; padding: 0 18px 40px; }
+h1 { margin-top: 0; font-size: 24px; letter-spacing: -.5px; }
+h2 { font-size: 19px; margin-top: 0; }
+button, input, textarea { font: inherit; }
+button, .button { border: 1px solid #ddd; background: #fff; color: #444; border-radius: 9px; padding: 9px 14px; }
+button { cursor: pointer; }
+.button { display: inline-block; text-decoration: none; }
+button:hover, .button:hover { background: #eee; }
+button:disabled { cursor: default; opacity: .55; }
+.primary { background: #242424; color: #fff; border-color: #242424; }
+.primary:hover { background: #444; }
+a { color: #444; text-underline-offset: 3px; }
+label { display: block; font-size: 14px; font-weight: 600; }
+input, textarea { display: block; width: 100%; margin-top: 6px; padding: 11px 12px; color: #222; background: #fafafa; border: 1px solid #ddd; border-radius: 9px; }
+textarea { resize: vertical; min-height: 90px; }
+input:focus, textarea:focus { outline: 2px solid #888; outline-offset: 1px; }
+button:focus-visible, a:focus-visible { outline: 2px solid #666; outline-offset: 3px; }
+.api-hint { color: #666; font-size: 13px; font-weight: 400; }
+.api-message { color: #9b3333; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-title { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; margin-bottom: 18px; gap: 8px; }
+.page-title h1 { font-size: 23px; margin: 0; }
+.panel, .tweet-card { background: #fff; border: 1px solid #e4e4e4; border-radius: 13px; padding: 22px; margin-bottom: 16px; }
+.panel p, .comment-card p, .tweet-card strong { overflow-wrap: anywhere; }
+.tweet-card p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.tweet-card small { display: block; color: #666; overflow-wrap: anywhere; }
+.actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+.tweet-card .actions button, .comment-card button { font-size: 13px; }
+.post-form { display: grid; gap: 12px; }
+.post-form .actions { justify-content: flex-end; margin-top: 0; }
+.tweet-card .post-form { margin-top: 18px; border-top: 1px solid #eee; padding-top: 16px; }
+.comment-card { border-top: 1px solid #eee; padding: 18px 0; margin-top: 18px; }
+.comment-card p { white-space: pre-wrap; }
+.comment-card .post-form { margin-top: 16px; }
+.back-link { display: inline-block; margin-bottom: 16px; }
+.auth-card { max-width: 420px; margin: 36px auto; background: #fff; padding: 30px; border: 1px solid #e6e6e6; border-radius: 18px; box-shadow: 0 8px 28px rgb(0 0 0 / 4%); }
+.auth-card form { display: grid; gap: 15px; margin-top: 24px; }
+.auth-card .auth-switch { width: 100%; border: none; background: transparent; margin-top: 12px; color: #666; }
+.profile-data { display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; }
+.profile-data dt { color: #666; }
+.profile-data dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .app-nav { padding: 12px 16px; }
+  .app-nav nav { width: 100%; order: 2; }
+  .nav-link { padding: 8px; font-size: 14px; }
+  main { margin-top: 16px; }
+  .panel, .tweet-card { padding: 18px; }
+  .auth-card { padding: 24px; }
+  .profile-data { grid-template-columns: 1fr; gap: 4px; }
+  .profile-data dd { margin-bottom: 12px; }
+}
