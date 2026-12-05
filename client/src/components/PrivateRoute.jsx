@@ -9,6 +9,5 @@ export default function PrivateRoute({ user, checking, error, onRetry, onLogout 
       <div className="actions"><button onClick={onRetry}>Повторить</button><button onClick={onLogout}>Выйти</button></div>
     </section>
   );
-  // Сохраняем исходный адрес, чтобы вернуться к нему после входа.
   return user ? <Outlet /> : <Navigate to="/login" state={{ from: location }} replace />;
 }

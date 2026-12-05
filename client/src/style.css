@@ -50,6 +50,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid #666; outline-offset:
 .profile-data { display: grid; grid-template-columns: auto 1fr; gap: 12px 24px; }
 .profile-data dt { color: #666; }
 .profile-data dd { margin: 0; overflow-wrap: anywhere; }
+.profile-form { display: grid; gap: 14px; }
+.profile-form p { margin: 0; }
+.profile-form .actions { justify-content: flex-end; margin-top: 2px; }
+.profile-message { color: #3f6245; font-size: 14px; }
 @media (max-width: 600px) {
   .app-nav { padding: 12px 16px; }
   .app-nav nav { width: 100%; order: 2; }

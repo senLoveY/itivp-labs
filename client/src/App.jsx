@@ -56,7 +56,7 @@ export default function App() {
         <Route path="about" element={<AboutPage />} />
         <Route path="login" element={<LoginPage user={user} checking={checking} onLogin={login} />} />
         <Route element={<PrivateRoute user={user} checking={checking} error={authError} onRetry={restoreUser} onLogout={logout} />}>
-          <Route path="profile" element={<ProfilePage user={user} onLogout={logout} />} />
+        <Route path="profile" element={<ProfilePage key={user?.id} user={user} onUpdate={setUser} onLogout={logout} />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

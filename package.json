@@ -12,7 +12,8 @@
     "dev:pz22": "node --env-file=.env.pz22 node_modules/nodemon/bin/nodemon.js server.js",
     "db:migrate:pz22": "node --env-file=.env.pz22 node_modules/sequelize-cli/lib/sequelize db:migrate --env pz22",
     "db:status:pz22": "node --env-file=.env.pz22 node_modules/sequelize-cli/lib/sequelize db:migrate:status --env pz22",
-    "test:pz22": "node --env-file=.env.pz22 --test test/api.test.js"
+    "test:pz22": "node --env-file=.env.pz22 --test test/api.test.js",
+    "test:passwords": "node --test test/password.test.js"
   },
   "keywords": [],
   "author": "",

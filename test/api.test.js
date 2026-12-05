@@ -132,7 +132,9 @@ test('CRUD, validation, authorization, filters and relations in PostgreSQL', asy
     await request('GET','/tweets/nope',undefined,null,400);
     await request('GET','/tweets/2147483647',undefined,null,404);
     const renamed = prefix+'-renamed@example.com';
-    await request('PATCH','/users/'+user.id,{email:renamed},token);
+    await request('PATCH','/users/'+user.id,{email:renamed},token,400);
+    await request('PATCH','/users/'+user.id,{email:renamed,currentPassword:'WrongPass!9'},token,401);
+    await request('PATCH','/users/'+user.id,{email:renamed,currentPassword:'NewPass!9'},token);
     assert.equal((await request('GET','/tweets/'+tweet.id)).author,renamed);
     const comment = await request('POST','/comments',{authorId:user.id,tweetId:tweet.id,text:'Hello'},token,201);
     await request('POST','/comments',{authorId:user.id,tweetId:2147483647,text:'Hello'},token,400);
@@ -194,4 +196,66 @@ test('Postman collection runs end to end against the same app', async () => {
         }
     }
     console.log('Executed '+collection.item.length+' documented Postman requests successfully.');
+});
+
+test('password/login hashes work through registration, login and both profile APIs', async () => {
+    const bcrypt = require('bcrypt');
+    const { hashPassword, verifyPassword, isLegacyHash } = require('../utils/password');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    async function auth(path, data, status = 200, token) {
+        const response = await fetch(origin + '/auth/' + path, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+            body: JSON.stringify(data)
+        });
+        const result = await response.json();
+        assert.equal(response.status, status, path + ': ' + JSON.stringify(result));
+        return result;
+    }
+    const email = prefix + '-credentials@example.com';
+    const user = await request('POST', '/users', { email, password: 'TestPass!9' }, null, 201);
+    ids.push(user.id);
+    const stored = await User.findByPk(user.id);
+    assert.equal(isLegacyHash(stored.passwordHash), false);
+    assert.equal(await verifyPassword(email, 'TestPass!9', stored.passwordHash), true);
+    const { token } = await auth('login', { email, password: 'TestPass!9' });
+    const renamed = prefix + '-credentials-renamed@example.com';
+    const before = stored.passwordHash;
+    await request('PATCH', '/users/' + user.id, { email: renamed }, token, 400);
+    await request('PATCH', '/users/' + user.id, { email: renamed, currentPassword: 'WrongPass!9' }, token, 401);
+    assert.equal((await User.findByPk(user.id)).passwordHash, before);
+    await request('PATCH', '/users/' + user.id, { email: renamed, currentPassword: 'TestPass!9' }, token);
+    const after = await User.findByPk(user.id);
+    assert.equal(await verifyPassword(renamed, 'TestPass!9', after.passwordHash), true);
+    assert.equal(await verifyPassword(email, 'TestPass!9', after.passwordHash), false);
+    await auth('login', { email: renamed, password: 'TestPass!9' });
+    await request('PATCH', '/users/' + user.id, { password: 'NewPass!9' }, token);
+    await auth('login', { email: renamed, password: 'TestPass!9' }, 401);
+    await auth('login', { email: renamed, password: 'NewPass!9' });
+    await auth('change-password', { oldPassword: 'WrongPass!9', newPassword: 'ThirdPass!9' }, 401, token);
+    await auth('change-password', { oldPassword: 'NewPass!9', newPassword: 'ThirdPass!9' }, 200, token);
+    const finalEmail = prefix + '-credentials-final@example.com';
+    const tweet = await request('POST', '/tweets', { authorId: user.id, content: 'Email hash test', hashtags: [] }, token, 201);
+    await auth('change-email', { password: 'ThirdPass!9', newEmail: finalEmail }, 200, token);
+    assert.equal((await request('GET', '/tweets/' + tweet.id)).author, finalEmail);
+    await auth('login', { email: finalEmail, password: 'ThirdPass!9' });
+    await auth('login', { email: renamed, password: 'ThirdPass!9' }, 404);
+
+    const registered = await auth('register', { email: prefix + '-auth-register@example.com', password: 'TestPass!9' }, 201);
+    ids.push(registered.userId);
+    const registeredUser = await User.findByPk(registered.userId);
+    assert.equal(isLegacyHash(registeredUser.passwordHash), false);
+    await auth('login', { email: registeredUser.email, password: 'TestPass!9' });
+
+    const legacy = await User.create({ email: prefix + '-legacy@example.com', passwordHash: await bcrypt.hash('OldPass!9', 10), role: 'user' });
+    ids.push(legacy.id);
+    await auth('login', { email: legacy.email, password: 'WrongPass!9' }, 401);
+    assert.equal((await User.findByPk(legacy.id)).passwordHash, legacy.passwordHash);
+    await auth('login', { email: legacy.email, password: 'OldPass!9' });
+    const upgraded = await User.findByPk(legacy.id);
+    assert.equal(isLegacyHash(upgraded.passwordHash), false);
+    assert.equal(await verifyPassword(legacy.email, 'OldPass!9', upgraded.passwordHash), true);
+    assert.equal(await verifyPassword('wrong@example.com', 'OldPass!9', upgraded.passwordHash), false);
+    // Same login and password still work after conversion; bcrypt salt makes a new hash unique.
+    await auth('login', { email: legacy.email, password: 'OldPass!9' });
+    assert.notEqual(await hashPassword(legacy.email, 'OldPass!9'), upgraded.passwordHash);
 });

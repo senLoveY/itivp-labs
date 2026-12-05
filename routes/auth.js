@@ -1,13 +1,9 @@
 const express = require('express');
-const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
-const { User, LoginLog } = require('../models');
+const { User, Tweet, LoginLog, sequelize } = require('../models');
 const { verifyToken } = require('../middleware/auth');
-
-const isPasswordComplex = (password) => {
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-    return passwordRegex.test(password);
-};
+const { fail } = require('../middleware/api');
+const { hashPassword, verifyPassword, isLegacyHash, normalizeEmail, isPasswordComplex } = require('../utils/password');
 
 const router = express.Router();
 
@@ -49,7 +45,11 @@ const router = express.Router();
  */
 router.post('/register', async (req, res) => {
     try {
-        const { email, password, role } = req.body;
+        const { password, role } = req.body;
+        const email = normalizeEmail(req.body.email);
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return res.status(400).json({ error: 'Некорректный email.' });
+        }
 
         const existingUser = await User.findOne({ where: { email } });
         if (existingUser) {
@@ -62,7 +62,7 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        const passwordHash = await bcrypt.hash(password, 10);
+        const passwordHash = await hashPassword(email, password);
 
         const newUser = await User.create({
             email,
@@ -113,11 +113,16 @@ router.post('/register', async (req, res) => {
  */
 router.post('/login', async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { password } = req.body;
+        const email = normalizeEmail(req.body.email);
+        if (!email || typeof password !== 'string') return res.status(400).json({ error: 'Укажите email и пароль.' });
         const ip = req.ip || req.socket.remoteAddress;
         const userAgent = req.headers['user-agent'] || 'Unknown';
 
-        const user = await User.findOne({ where: { email } });
+        let user = await User.findOne({ where: { email } });
+        if (!user && req.body.email.trim() !== email) {
+            user = await User.findOne({ where: { email: req.body.email.trim() } });
+        }
         if (!user) {
             return res.status(404).json({ error: "User not found" });
         }
@@ -128,7 +133,7 @@ router.post('/login', async (req, res) => {
             });
         }
 
-        const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
+        const isPasswordValid = await verifyPassword(user.email, password, user.passwordHash);
 
         if (!isPasswordValid) {
             let attempts = user.failedLoginAttempts + 1;
@@ -145,6 +150,12 @@ router.post('/login', async (req, res) => {
             return res.status(401).json({ error: "Invalid password" });
         }
 
+        if (isLegacyHash(user.passwordHash)) {
+            // Обновляем старый bcrypt-хеш только после успешного входа и без перезаписи параллельной смены пароля.
+            await User.update({ passwordHash: await hashPassword(user.email, password) }, {
+                where: { id: user.id, email: user.email, passwordHash: user.passwordHash }
+            });
+        }
         await user.update({ failedLoginAttempts: 0, lockUntil: null });
 
         await LoginLog.create({ userId: user.id, ip, userAgent, success: true });
@@ -205,29 +216,23 @@ router.post('/change-password', verifyToken, async (req, res) => {
     try {
         const { oldPassword, newPassword } = req.body;
         
-        const user = await User.findByPk(req.user.id);
-        if (!user) {
-            return res.status(404).json({ error: "User not found" });
-        }
-
-        const isPasswordValid = await bcrypt.compare(oldPassword, user.passwordHash);
-        if (!isPasswordValid) {
-            return res.status(401).json({ error: "Invalid old password" });
-        }
-
         if (!isPasswordComplex(newPassword)) {
             return res.status(400).json({ 
                 error: "New password does not meet security requirements." 
             });
         }
 
-        const newPasswordHash = await bcrypt.hash(newPassword, 10);
-        await user.update({ passwordHash: newPasswordHash });
+        await sequelize.transaction(async transaction => {
+            const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!user) fail(404, 'User not found');
+            if (!await verifyPassword(user.email, oldPassword, user.passwordHash)) fail(401, 'Invalid old password');
+            await user.update({ passwordHash: await hashPassword(user.email, newPassword) }, { transaction });
+        });
 
         res.status(200).json({ message: "Password successfully changed" });
     } catch (error) {
         console.error("Password change error:", error);
-        res.status(500).json({ error: "Server error during password change" });
+        res.status(error.status || 500).json({ error: error.status ? error.message : 'Server error during password change' });
     }
 });
 
@@ -274,27 +279,25 @@ router.post('/change-password', verifyToken, async (req, res) => {
  */
 router.post('/change-email', verifyToken, async (req, res) => {
     try {
-        const { password, newEmail } = req.body;
-        
-        const user = await User.findByPk(req.user.id);
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
-        if (!isPasswordValid) {
-            return res.status(401).json({ error: "Invalid password" });
+        const { password } = req.body;
+        const newEmail = normalizeEmail(req.body.newEmail);
+        if (newEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+            return res.status(400).json({ error: 'Некорректный email.' });
         }
-
-        const emailExists = await User.findOne({ where: { email: newEmail } });
-        if (emailExists) {
-            return res.status(400).json({ error: "Email already in use" });
-        }
-
-        await user.update({ email: newEmail });
+        await sequelize.transaction(async transaction => {
+            const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
+            if (!user) fail(404, 'User not found');
+            if (!await verifyPassword(user.email, password, user.passwordHash)) fail(401, 'Invalid password');
+            const emailExists = await User.findOne({ where: { email: newEmail }, transaction });
+            if (emailExists && emailExists.id !== user.id) fail(400, 'Email already in use');
+            await Tweet.update({ author: newEmail }, { where: { author: user.email }, transaction });
+            await user.update({ email: newEmail, passwordHash: await hashPassword(newEmail, password) }, { transaction });
+        });
 
         res.status(200).json({ message: "Email successfully updated" });
     } catch (error) {
         console.error("Change email error:", error);
-        res.status(500).json({ error: "Server error during email change" });
+        res.status(error.status || 500).json({ error: error.status ? error.message : 'Server error during email change' });
     }
 });
 

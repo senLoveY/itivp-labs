@@ -147,9 +147,27 @@
             "maxLength": 72,
             "writeOnly": true,
             "description": "8–72 символа: A–Z, a–z, цифра и @$!%*?&. Роль назначает сервер."
+          },
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "writeOnly": true,
+            "description": "Текущий пароль для смены email без установки нового password."
           }
         },
-        "minProperties": 1
+        "minProperties": 1,
+        "anyOf": [
+          {
+            "required": [
+              "email"
+            ]
+          },
+          {
+            "required": [
+              "password"
+            ]
+          }
+        ]
       },
       "TweetWrite": {
         "type": "object",
@@ -603,12 +621,13 @@
                 "$ref": "#/components/schemas/UserPatch"
               },
               "example": {
-                "email": "demo@example.com"
+                "email": "new-demo@example.com",
+                "currentPassword": "DemoPass!9"
               }
             }
           }
         },
-        "description": "Нужно хотя бы одно поле схемы. Остальные поля сохраняются."
+        "description": "Передайте email и/или password. При смене email без нового password требуется currentPassword: пароль проверяется, хеш пересчитывается с новым логином. Неверный текущий пароль — 401. Служебные поля изменять нельзя."
       },
       "delete": {
         "summary": "Удалить пользователя",
