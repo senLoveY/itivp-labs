@@ -49,15 +49,12 @@ export default function App() {
 
   return (
     <Routes>
-      {/* Общие шапка и меню. Вложенная страница появится в Outlet макета. */}
       <Route element={<Layout user={user} onLogout={logout} />}>
         <Route index element={<HomePage />} />
         <Route path="tweets" element={<FeedPage user={user} />} />
-        {/* ID публикации читается на странице через useParams. */}
         <Route path="tweets/:id" element={<TweetPage user={user} />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="login" element={<LoginPage user={user} checking={checking} onLogin={login} />} />
-        {/* Защита применяется только к вложенным в PrivateRoute страницам. */}
         <Route element={<PrivateRoute user={user} checking={checking} error={authError} onRetry={restoreUser} onLogout={logout} />}>
           <Route path="profile" element={<ProfilePage user={user} onLogout={logout} />} />
         </Route>
