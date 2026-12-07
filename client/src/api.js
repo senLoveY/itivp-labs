@@ -14,7 +14,17 @@ export async function request(path, method = 'GET', body, token = sessionStorage
   } catch {
     throw new Error('Сервер недоступен. Проверьте подключение и повторите запрос.');
   }
-  const data = response.status === 204 ? null : await response.json();
+  if (response.status === 204) return null;
+
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    const error = new Error('Сервер вернул неожиданный ответ. Повторите запрос.');
+    error.status = response.status;
+    error.invalidResponse = true;
+    throw error;
+  }
   if (!response.ok) {
     const error = new Error(data?.error || 'Ошибка запроса: ' + response.status);
     error.status = response.status;

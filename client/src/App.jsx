@@ -1,6 +1,4 @@
-import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { fetchCurrentUser, tokenKey } from './api';
 import Layout from './components/Layout';
 import PrivateRoute from './components/PrivateRoute';
 import HomePage from './pages/HomePage';
@@ -9,54 +7,21 @@ import TweetPage from './pages/TweetPage';
 import AboutPage from './pages/AboutPage';
 import LoginPage from './pages/LoginPage';
 import ProfilePage from './pages/ProfilePage';
+import FavoritesPage from './pages/FavoritesPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 export default function App() {
-  const [user, setUser] = useState(null);
-  const [checking, setChecking] = useState(Boolean(sessionStorage.getItem(tokenKey)));
-  const [authError, setAuthError] = useState('');
-
-  async function restoreUser() {
-    const token = sessionStorage.getItem(tokenKey);
-    if (!token) { setChecking(false); return; }
-    setChecking(true);
-    setAuthError('');
-    try {
-      setUser(await fetchCurrentUser(token));
-    } catch (error) {
-      if ([401, 403, 404].includes(error.status) || error instanceof SyntaxError) {
-        sessionStorage.removeItem(tokenKey);
-        setUser(null);
-      } else {
-        setAuthError(error.message);
-      }
-    } finally { setChecking(false); }
-  }
-
-  useEffect(() => { restoreUser(); }, []);
-
-  function login(account, token) {
-    sessionStorage.setItem(tokenKey, token);
-    setAuthError('');
-    setUser(account);
-  }
-
-  function logout() {
-    sessionStorage.removeItem(tokenKey);
-    setAuthError('');
-    setUser(null);
-  }
-
   return (
     <Routes>
-      <Route element={<Layout user={user} onLogout={logout} />}>
+      <Route element={<Layout />}>
         <Route index element={<HomePage />} />
-        <Route path="tweets" element={<FeedPage user={user} />} />
-        <Route path="tweets/:id" element={<TweetPage user={user} />} />
+        <Route path="tweets" element={<FeedPage />} />
+        <Route path="tweets/:id" element={<TweetPage />} />
         <Route path="about" element={<AboutPage />} />
-        <Route path="login" element={<LoginPage user={user} checking={checking} onLogin={login} />} />
-        <Route element={<PrivateRoute user={user} checking={checking} error={authError} onRetry={restoreUser} onLogout={logout} />}>
-        <Route path="profile" element={<ProfilePage key={user?.id} user={user} onUpdate={setUser} onLogout={logout} />} />
+        <Route path="login" element={<LoginPage />} />
+        <Route element={<PrivateRoute />}>
+          <Route path="profile" element={<ProfilePage />} />
+          <Route path="favorites" element={<FavoritesPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>

@@ -1,8 +1,12 @@
+import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { useState } from 'react';
 import { request } from '../api';
 import PostForm from './PostForm';
 
-export default function CommentCard({ comment, user, onChange, onDelete }) {
+export default function CommentCard({ comment, onChange, onDelete }) {
+  const { t } = usePreferences();
+  const { user } = useAuth();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -15,7 +19,7 @@ export default function CommentCard({ comment, user, onChange, onDelete }) {
   }
 
   async function remove() {
-    if (!confirm('Удалить комментарий?')) return;
+    if (!confirm(t('Удалить комментарий?'))) return;
     setDeleting(true);
     setError('');
     try {
@@ -27,12 +31,12 @@ export default function CommentCard({ comment, user, onChange, onDelete }) {
 
   return (
     <article className="comment-card">
-      <strong>Пользователь №{comment.authorId}</strong>
+      <strong>{t("Пользователь №")}{comment.authorId}</strong>
       <p>{comment.text}</p>
-      <small className="api-hint">{new Date(comment.createdAt).toLocaleString('ru-RU')}</small>
-      {canEdit && <div className="actions"><button disabled={deleting} onClick={() => setEditing(!editing)}>Изменить</button><button disabled={deleting} onClick={remove}>{deleting ? 'Удаление…' : 'Удалить'}</button></div>}
-      {error && <p className="api-message" role="alert">{error}</p>}
-      {editing && <PostForm initialText={comment.text} label="Текст комментария" onSave={save} onCancel={() => setEditing(false)} />}
+      <small className="api-hint">{new Date(comment.createdAt).toLocaleString(t('ru-RU'))}</small>
+      {canEdit && <div className="actions"><button disabled={deleting} onClick={() => setEditing(!editing)}>{t("Изменить")}</button><button disabled={deleting} onClick={remove}>{deleting ? t('Удаление…') : t('Удалить')}</button></div>}
+      {error && <p className="api-message" role="alert">{t(error)}</p>}
+      {editing && <PostForm initialText={comment.text} label={t("Текст комментария")} onSave={save} onCancel={() => setEditing(false)} />}
     </article>
   );
 }

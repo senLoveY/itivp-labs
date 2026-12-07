@@ -1,8 +1,13 @@
+import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { request } from '../api';
+import PasswordHint from '../components/PasswordHint';
 
-export default function ProfilePage({ user, onUpdate, onLogout }) {
+function ProfileForm() {
+  const { t } = usePreferences();
+  const { user, updateUser: onUpdate, logout: onLogout } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState(user.email);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -55,36 +60,41 @@ export default function ProfilePage({ user, onUpdate, onLogout }) {
   return (
     <>
     <section className="panel">
-      <h1>Личный кабинет</h1>
+      <h1>{t("Личный кабинет")}</h1>
       <dl className="profile-data">
         <dt>Email</dt><dd>{user.email}</dd>
-        <dt>Роль</dt><dd>{user.role === 'admin' ? 'Администратор' : 'Пользователь'}</dd>
-        <dt>Дата регистрации</dt><dd>{new Date(user.createdAt).toLocaleDateString('ru-RU')}</dd>
+        <dt>{t("Роль")}</dt><dd>{user.role === 'admin' ? t('Администратор') : t('Пользователь')}</dd>
+        <dt>{t("Дата регистрации")}</dt><dd>{new Date(user.createdAt).toLocaleDateString(t('ru-RU'))}</dd>
       </dl>
-      <div className="actions"><Link className="button primary" to="/tweets">Написать пост</Link><button onClick={logout}>Выйти</button></div>
+      <div className="actions"><Link className="button primary" to="/tweets">{t("Написать пост")}</Link><button onClick={logout}>{t("Выйти")}</button></div>
     </section>
     <section className="panel">
-      <h2>Данные профиля</h2>
+      <h2>{t("Данные профиля")}</h2>
       <form className="profile-form" onSubmit={saveProfile}>
         <label>Email<input name="email" type="email" autoComplete="username" maxLength={254} required value={email} onChange={event => { setEmail(event.target.value); setProfileMessage(''); setProfileError(''); }} disabled={Boolean(saving)} /></label>
-        <label>Текущий пароль<input name="currentPassword" type="password" autoComplete="current-password" required value={currentPassword} onChange={event => { setCurrentPassword(event.target.value); setProfileMessage(''); setProfileError(''); }} disabled={Boolean(saving)} /></label>
-        <p className="api-hint">Для смены email подтвердите текущий пароль.</p>
-        {profileError && <p className="api-message" role="alert">{profileError}</p>}
-        {profileMessage && <p className="profile-message" role="status">{profileMessage}</p>}
-        <div className="actions"><button className="primary" disabled={Boolean(saving) || email.trim().toLowerCase() === user.email}>{saving === 'profile' ? 'Сохранение…' : 'Сохранить данные'}</button></div>
+        <label>{t("Текущий пароль")}<input name="currentPassword" type="password" autoComplete="current-password" required value={currentPassword} onChange={event => { setCurrentPassword(event.target.value); setProfileMessage(''); setProfileError(''); }} disabled={Boolean(saving)} /></label>
+        <p className="api-hint">{t("Для смены email подтвердите текущий пароль.")}</p>
+        {profileError && <p className="api-message" role="alert">{t(profileError)}</p>}
+        {profileMessage && <p className="profile-message" role="status">{t(profileMessage)}</p>}
+        <div className="actions"><button className="primary" disabled={Boolean(saving) || email.trim().toLowerCase() === user.email}>{saving === 'profile' ? t('Сохранение…') : t('Сохранить данные')}</button></div>
       </form>
     </section>
     <section className="panel">
-      <h2>Смена пароля</h2>
+      <h2>{t("Смена пароля")}</h2>
       <form className="profile-form" onSubmit={changePassword}>
-        <label>Новый пароль<input name="newPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={password} onChange={event => { setPassword(event.target.value); setPasswordMessage(''); setPasswordError(''); }} disabled={Boolean(saving)} aria-describedby="password-rules" /></label>
-        <p className="api-hint" id="password-rules">От 8 до 72 символов: заглавная и строчная латинские буквы, цифра и спецсимвол @$!%*?&.</p>
-        <label>Повторите пароль<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={confirmation} onChange={event => { setConfirmation(event.target.value); setPasswordMessage(''); setPasswordError(''); }} disabled={Boolean(saving)} /></label>
-        {passwordError && <p className="api-message" role="alert">{passwordError}</p>}
-        {passwordMessage && <p className="profile-message" role="status">{passwordMessage}</p>}
-        <div className="actions"><button className="primary" disabled={Boolean(saving)}>{saving === 'password' ? 'Сохранение…' : 'Изменить пароль'}</button></div>
+        <label>{t("Новый пароль")}<input name="newPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={password} onChange={event => { setPassword(event.target.value); setPasswordMessage(''); setPasswordError(''); }} disabled={Boolean(saving)} aria-describedby="password-rules" /></label>
+        <PasswordHint id="password-rules" />
+        <label>{t("Повторите пароль")}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} maxLength={72} required value={confirmation} onChange={event => { setConfirmation(event.target.value); setPasswordMessage(''); setPasswordError(''); }} disabled={Boolean(saving)} /></label>
+        {passwordError && <p className="api-message" role="alert">{t(passwordError)}</p>}
+        {passwordMessage && <p className="profile-message" role="status">{t(passwordMessage)}</p>}
+        <div className="actions"><button className="primary" disabled={Boolean(saving)}>{saving === 'password' ? t('Сохранение…') : t('Изменить пароль')}</button></div>
       </form>
     </section>
     </>
   );
+}
+
+export default function ProfilePage() {
+  const { user } = useAuth();
+  return <ProfileForm key={user.id} />;
 }

@@ -1,8 +1,13 @@
+import { usePreferences } from '../context/PreferencesContext';
+import { useAuth } from '../context/AuthContext';
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { fetchCurrentUser, request } from '../api';
+import PasswordHint from '../components/PasswordHint';
 
-export default function LoginPage({ user, checking, onLogin }) {
+export default function LoginPage() {
+  const { t } = usePreferences();
+  const { user, checking, login: onLogin } = useAuth();
   const [registering, setRegistering] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,21 +33,21 @@ export default function LoginPage({ user, checking, onLogin }) {
     finally { setBusy(false); }
   }
 
-  if (checking) return <p role="status">Проверка входа…</p>;
+  if (checking) return <p role="status">{t("Проверка входа…")}</p>;
   if (user) return <Navigate to={destination} replace />;
   return (
     <section className="auth-card">
-      <h1>{registering ? 'Создать аккаунт' : 'С возвращением'}</h1>
-      <p className="api-hint">{from ? 'Войдите, чтобы открыть личный кабинет.' : 'Войдите, чтобы публиковать посты и обсуждать их.'}</p>
+      <h1>{registering ? t('Создать аккаунт') : t('С возвращением')}</h1>
+      <p className="api-hint">{from ? t('Войдите, чтобы открыть личный кабинет.') : t('Войдите, чтобы публиковать посты и обсуждать их.')}</p>
       <form onSubmit={submit}>
         <label>Email<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
-        <label>Пароль<input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} minLength={registering ? 8 : 1} maxLength={72} required /></label>
-        {registering && <p className="api-hint">Пароль: 8–72 символа, заглавная и строчная латинские буквы, цифра и спецсимвол @$!%*?&.</p>}
-        {error && <p className="api-message" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Подождите…' : registering ? 'Зарегистрироваться' : 'Войти'}</button>
+        <label>{t("Пароль")}<input name="password" type="password" autoComplete={registering ? 'new-password' : 'current-password'} minLength={registering ? 8 : 1} maxLength={72} aria-describedby={registering ? 'registration-password-rules' : undefined} required /></label>
+        {registering && <PasswordHint id="registration-password-rules" />}
+        {error && <p className="api-message" role="alert">{t(error)}</p>}
+        <button className="primary" disabled={busy}>{busy ? t('Подождите…') : registering ? t('Зарегистрироваться') : t('Войти')}</button>
       </form>
       <button type="button" className="auth-switch" disabled={busy} onClick={() => { setRegistering(!registering); setError(''); }}>
-        {registering ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт'}
+        {registering ? t('Уже есть аккаунт? Войти') : t('Создать аккаунт')}
       </button>
     </section>
   );

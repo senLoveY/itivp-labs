@@ -6,7 +6,6 @@ import { renderToString } from 'react-dom/server';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { createServer } from 'vite';
 
-// Vite обрабатывает JSX для тестов. Отдельная библиотека тестирования не нужна.
 const vite = await createServer({
   root: fileURLToPath(new URL('../', import.meta.url)),
   server: { middlewareMode: true, hmr: false },
@@ -17,10 +16,18 @@ globalThis.sessionStorage = { getItem: () => null };
 const { default: App } = await vite.ssrLoadModule('/src/App.jsx');
 const { default: PrivateRoute } = await vite.ssrLoadModule('/src/components/PrivateRoute.jsx');
 const { default: ProfilePage } = await vite.ssrLoadModule('/src/pages/ProfilePage.jsx');
+const { AuthContext } = await vite.ssrLoadModule('/src/context/AuthContext.jsx');
+const { PreferencesProvider } = await vite.ssrLoadModule('/src/context/PreferencesContext.jsx');
+const { FavoritesProvider } = await vite.ssrLoadModule('/src/context/FavoritesContext.jsx');
 
-function render(path) {
-  return renderToString(React.createElement(MemoryRouter, { initialEntries: [path] }, React.createElement(App)));
+function renderElement(element, path = '/', auth = {}) {
+  const account = { user: null, checking: false, authError: '', ...auth };
+  return renderToString(React.createElement(MemoryRouter, { initialEntries: [path] },
+    React.createElement(PreferencesProvider, null,
+      React.createElement(AuthContext.Provider, { value: account },
+        React.createElement(FavoritesProvider, null, element)))));
 }
+const render = path => renderElement(React.createElement(App), path);
 
 test('главная и описание проекта доступны без входа', () => {
   assert.match(render('/'), /Место для ваших мыслей/);
@@ -43,26 +50,40 @@ test('страница входа содержит настоящую форму
   assert.match(html, /type="password"/);
 });
 
-test('защищённая страница не выдаёт профиль гостю', () => {
+test('защищённые страницы не выдают данные гостю', () => {
   assert.doesNotMatch(render('/profile'), /Личный кабинет/);
+  assert.doesNotMatch(render('/favorites'), /Здесь пока нет публикаций/);
 });
 
-test('PrivateRoute отображает вложенный профиль авторизованного пользователя', () => {
-  const user = { id: 1, email: 'routing-test@example.com', role: 'user', createdAt: '2026-01-01' };
-  const html = renderToString(React.createElement(MemoryRouter, { initialEntries: ['/profile'] },
-    React.createElement(Routes, null,
-      React.createElement(Route, { element: React.createElement(PrivateRoute, { user }) },
-        React.createElement(Route, { path: '/profile', element: React.createElement(ProfilePage, { user }) })))));
+const user = { id: 1, email: 'routing-test@example.com', role: 'user', createdAt: '2026-01-01' };
+
+test('PrivateRoute отображает вложенный профиль через AuthContext', () => {
+  const html = renderElement(React.createElement(Routes, null,
+    React.createElement(Route, { element: React.createElement(PrivateRoute) },
+      React.createElement(Route, { path: '/profile', element: React.createElement(ProfilePage) }))), '/profile', { user });
   assert.match(html, /Личный кабинет/);
   assert.match(html, /routing-test@example.com/);
 });
 
 test('PrivateRoute ждёт восстановления входа и сообщает об ошибке сети', () => {
-  const checking = renderToString(React.createElement(MemoryRouter, null,
-    React.createElement(PrivateRoute, { checking: true })));
-  assert.match(checking, /Проверка входа/);
-  const error = renderToString(React.createElement(MemoryRouter, null,
-    React.createElement(PrivateRoute, { error: 'Сервер недоступен' })));
-  assert.match(error, /Сервер недоступен/);
-  assert.match(error, /Повторить/);
+  assert.match(renderElement(React.createElement(PrivateRoute), '/', { checking: true }), /Проверка входа/);
+  const html = renderElement(React.createElement(PrivateRoute), '/', { authError: 'Сервер недоступен' });
+  assert.match(html, /Сервер недоступен/);
+  assert.match(html, /Повторить/);
+});
+
+test('избранное доступно после входа и имеет активный пункт меню', () => {
+  const html = renderElement(React.createElement(App), '/favorites', { user });
+  assert.match(html, /Здесь пока нет публикаций/);
+  assert.match(html, /aria-current="page" class="nav-link active" href="\/favorites"/);
+});
+
+test('сохранённый язык применяется ко всем страницам', () => {
+  globalThis.localStorage = { getItem: key => key === 'pz24Preferences' ? '{"language":"en","theme":"dark"}' : null };
+  try {
+    assert.match(render('/'), /A place for your thoughts/);
+    assert.match(render('/login'), /Welcome back/);
+    assert.match(renderElement(React.createElement(App), '/profile', { user }), /Change password/);
+    assert.match(render('/unknown'), /Page not found/);
+  } finally { delete globalThis.localStorage; }
 });
