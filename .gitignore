@@ -19,3 +19,7 @@ coverage/
 
 .env.pz22
 client/dist/
+
+# Local agent instructions
+/AGENTS.md
+/.cursor/rules/

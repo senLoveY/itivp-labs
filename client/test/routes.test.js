@@ -20,10 +20,10 @@ const { AuthContext } = await vite.ssrLoadModule('/src/context/AuthContext.jsx')
 const { PreferencesProvider } = await vite.ssrLoadModule('/src/context/PreferencesContext.jsx');
 const { FavoritesProvider } = await vite.ssrLoadModule('/src/context/FavoritesContext.jsx');
 
-function renderElement(element, path = '/', auth = {}) {
+function renderElement(element, path = '/', auth = {}, preferences) {
   const account = { user: null, checking: false, authError: '', ...auth };
   return renderToString(React.createElement(MemoryRouter, { initialEntries: [path] },
-    React.createElement(PreferencesProvider, null,
+    React.createElement(PreferencesProvider, { storage: preferences && { initial: preferences } },
       React.createElement(AuthContext.Provider, { value: account },
         React.createElement(FavoritesProvider, null, element)))));
 }
@@ -78,12 +78,12 @@ test('избранное доступно после входа и имеет а
   assert.match(html, /aria-current="page" class="nav-link active" href="\/favorites"/);
 });
 
-test('сохранённый язык применяется ко всем страницам', () => {
-  globalThis.localStorage = { getItem: key => key === 'pz24Preferences' ? '{"language":"en","theme":"dark"}' : null };
-  try {
-    assert.match(render('/'), /A place for your thoughts/);
-    assert.match(render('/login'), /Welcome back/);
-    assert.match(renderElement(React.createElement(App), '/profile', { user }), /Change password/);
-    assert.match(render('/unknown'), /Page not found/);
-  } finally { delete globalThis.localStorage; }
+test('сохранённый язык применяется после загрузки настроек аккаунта', () => {
+  const preferences = { language: 'en', theme: 'dark' };
+  const page = React.createElement(App);
+  assert.match(render('/login'), /С возвращением/);
+  assert.doesNotMatch(render('/'), /class="theme-toggle"/);
+  assert.match(renderElement(page, '/', { user }, preferences), /A place for your thoughts/);
+  assert.match(renderElement(page, '/profile', { user }, preferences), /Change password/);
+  assert.match(renderElement(page, '/unknown', { user }, preferences), /Page not found/);
 });

@@ -100,6 +100,18 @@ test('CRUD, validation, authorization, filters and relations in PostgreSQL', asy
     const other = await create('-other');
     const token = loginData.token;
     const otherToken = jwt.sign({ id:other.id, role:'admin' },process.env.JWT_SECRET);
+    await request('GET','/me/storage-key',undefined,null,401);
+    const storageResponse = await fetch(url('/me/storage-key'), {
+        headers: { Authorization: 'Bearer ' + token }
+    });
+    assert.equal(storageResponse.status, 200);
+    assert.equal(storageResponse.headers.get('cache-control'), 'no-store');
+    const storage = await storageResponse.json();
+    assert.equal(Buffer.from(storage.key, 'base64').length, 32);
+    assert.deepEqual(await request('GET','/me/storage-key',undefined,token), storage);
+    const otherStorage = await request('GET','/me/storage-key',undefined,otherToken);
+    assert.notEqual(otherStorage.key, storage.key);
+    assert.notEqual(otherStorage.slot, storage.slot);
     // A forged role claim does not change the current role from the database.
     await request('GET','/users',undefined,otherToken,403);
     await request('GET','/users',undefined,null,401);

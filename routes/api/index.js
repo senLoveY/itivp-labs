@@ -1,4 +1,5 @@
 const express = require('express');
+const { createHmac } = require('node:crypto');
 const { authenticate, errors } = require('../../middleware/api');
 
 const router = express.Router();
@@ -8,6 +9,16 @@ router.use(async (req, res, next) => {
     next();
 });
 router.use(express.json({ limit: '100kb' }));
+router.get('/me/storage-key', authenticate, (req, res) => {
+    const secret = process.env.PZ24_STORAGE_SECRET || process.env.JWT_SECRET;
+    const derive = purpose => createHmac('sha256', secret)
+        .update(`pz24:v1:${purpose}:${req.apiUser.id}`)
+        .digest('base64');
+    res.set('Cache-Control', 'no-store').json({
+        key: derive('encryption'),
+        slot: Buffer.from(derive('slot'), 'base64').toString('base64url')
+    });
+});
 for (const name of ['users','tweets','comments']) {
     const controller = require('../../controllers/api-' + name);
     router.get('/' + name, ...(name === 'users' ? [authenticate] : []), controller.list);

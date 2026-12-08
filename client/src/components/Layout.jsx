@@ -27,7 +27,7 @@ export default function Layout() {
         <div className="app-nav">
           <Link className="brand" to="/">{t('Микроблог')}</Link>
           <nav className="nav-wide" aria-label={t('Главное меню')}>{menuLinks}</nav>
-          <div className="nav-settings">
+          {user && <div className="nav-settings">
             <button type="button" className="theme-toggle" onClick={toggleTheme} aria-label={themeTitle} title={themeTitle}>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
@@ -38,8 +38,8 @@ export default function Layout() {
               </svg>
             </button>
             <button type="button" onClick={toggleLanguage} aria-label={t('Сменить язык')} title={t('Сменить язык')}>{language === 'ru' ? 'EN' : 'RU'}</button>
-            {user && <button type="button" className="nav-logout" onClick={logout}>{t('Выйти')}</button>}
-          </div>
+            <button type="button" className="nav-logout" onClick={logout}>{t('Выйти')}</button>
+          </div>}
           <nav className="nav-compact" aria-label={t('Главное меню')}>{menuLinks}</nav>
         </div>
       </header>
