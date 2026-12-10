@@ -17,6 +17,8 @@ function TweetList({
   author = '',
   username = '',
   enabled = true,
+  following = false,
+  embedded = false,
   title = '',
   header = null,
   showForm = true,
@@ -28,6 +30,7 @@ function TweetList({
 }) {
   const { t } = usePreferences();
   const user = getCurrentUser();
+  const userId = user?.id;
   const [tweets, setTweets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -45,7 +48,7 @@ function TweetList({
   const liking = useRef(new Set());
 
   const loadTweets = useCallback((searchText, signal) => {
-    const cacheKey = `${author}|${sort}|${searchText}`;
+    const cacheKey = `${following ? userId : 'all'}|${author}|${sort}|${searchText}`;
     const cached = getCache(cacheKey);
     if (cached) {
       setTweets(cached);
@@ -54,7 +57,7 @@ function TweetList({
       return;
     }
 
-    fetchTweetsAPI({ search: searchText, author, sort, limit: PAGE_SIZE, offset: 0 }, signal)
+    fetchTweetsAPI({ search: searchText, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: 0 }, signal)
       .then(res => {
         setCache(cacheKey, res.data);
         setTweets(res.data);
@@ -66,13 +69,13 @@ function TweetList({
         setError(err.response?.data?.error || 'Не удалось загрузить твиты. Сервер недоступен.');
         setLoading(false);
       });
-  }, [author, sort]);
+  }, [author, sort, following, userId]);
 
   function loadMore() {
     if (loading || loadingMore || !hasMore) return;
     setLoadingMore(true);
 
-    fetchTweetsAPI({ search, author, sort, limit: PAGE_SIZE, offset: tweets.length })
+    fetchTweetsAPI({ search, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: tweets.length })
       .then(res => {
         setTweets(prev => [...prev, ...res.data.filter(t => !prev.some(p => p.id === t.id))]);
         setHasMore(res.data.length === PAGE_SIZE);
@@ -142,8 +145,8 @@ function TweetList({
 
   useEffect(() => {
     function onNew(tweet) {
-      if (tweet.authorId === user?.id || author || search) return;
       clearCache();
+      if (tweet.authorId === userId || following || author || search) return;
       setFresh(prev => [{ ...tweet, liked: false }, ...prev]);
     }
 
@@ -180,7 +183,7 @@ function TweetList({
       socket.off('tweet:like', onLike);
       socket.off('comment:count', onCommentsCount);
     };
-  }, [author, search, user?.id]);
+  }, [author, search, following, userId]);
 
   function showFresh() {
     setTweets(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
@@ -286,7 +289,7 @@ function TweetList({
   }
 
   return (
-    <div className="feed">
+    <div className={embedded ? undefined : 'feed'}>
       {header}
 
       {(title || showSort) && (
@@ -327,7 +330,7 @@ function TweetList({
         </div>
       )}
 
-      {!loading && !error && tweets.length === 0 && <p className="hint message">{t('Ничего не найдено')}</p>}
+      {!loading && !error && tweets.length === 0 && <p className="hint message">{t(following && !search ? 'Здесь появятся посты пользователей, на которых вы подписаны.' : 'Ничего не найдено')}</p>}
 
       {tweets.map(tweet => (
         <TweetItem

@@ -1,8 +1,8 @@
 const express = require('express');
 const { createHmac } = require('node:crypto');
-const { Tweet, User, sequelize } = require('../models');
+const { Tweet, User, Follow, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
-const { verifyToken, isNotBanned } = require('../middleware/auth');
+const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 
 const multer = require('multer');
 const { pipeline } = require('node:stream/promises');
@@ -71,12 +71,26 @@ router.get('/profile/preferences-key', verifyToken, isNotBanned, (req, res) => {
     });
 });
 
-router.get('/users/profile', async (req, res) => {
-    const username = normalizeUsername(req.query.username);
-    if (!validUsername(username)) return res.sendStatus(404);
-    const user = await User.findOne({ where: { username }, attributes: ['username', 'status', 'avatar'] });
-    if (!user) return res.sendStatus(404);
-    res.json(publicProfile(user));
+router.get('/users/profile', async (req, res, next) => {
+    try {
+        const username = normalizeUsername(req.query.username);
+        if (!validUsername(username)) return res.sendStatus(404);
+        const account = await User.findOne({ where: { username }, attributes: ['id', 'username', 'status', 'avatar'] });
+        if (!account) return res.sendStatus(404);
+
+        const viewer = getUserFromToken(req);
+        const [followersCount, followingCount, subscription] = await Promise.all([
+            Follow.count({ where: { followingId: account.id } }),
+            Follow.count({ where: { followerId: account.id } }),
+            viewer ? Follow.findOne({ where: { followerId: viewer.id, followingId: account.id } }) : null
+        ]);
+
+        res.json({
+            ...publicProfile(account), id: account.id, followersCount, followingCount, isFollowing: Boolean(subscription)
+        });
+    } catch (error) {
+        next(error);
+    }
 });
 
 router.get('/users/avatar', async (req, res, next) => {

@@ -1,6 +1,6 @@
 const express = require('express');
 const { Op } = require('sequelize');
-const { Tweet, Like, User, sequelize } = require('../models');
+const { Tweet, Like, User, Follow, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 const { getIO } = require('../socket');
@@ -137,6 +137,11 @@ function normalizeHashtags(hashtags = []) {
  *           type: string
  *         description: Only tweets of this author (exact public username)
  *       - in: query
+ *         name: following
+ *         schema:
+ *           type: boolean
+ *         description: Only posts from accounts the authenticated user follows
+ *       - in: query
  *         name: sort
  *         schema:
  *           type: string
@@ -204,7 +209,10 @@ function normalizeHashtags(hashtags = []) {
  *       500:
  *         description: Database error while creating tweet
  */
-router.get('/', async (req, res) => {
+router.get('/', (req, res, next) => {
+    if (req.query.following === 'true') return verifyToken(req, res, next);
+    next();
+}, async (req, res) => {
     try {
         const limit = parseInt(req.query.limit) || 10;
         const offset = parseInt(req.query.offset) || 0;
@@ -244,6 +252,17 @@ router.get('/', async (req, res) => {
             whereClause.author = account.email;
         }
 
+        if (req.query.following === 'true') {
+            const subscriptions = await Follow.findAll({
+                where: { followerId: req.user.id },
+                attributes: ['followingId'],
+                include: [{ model: User, as: 'account', attributes: ['email'], required: true }]
+            });
+            const subscribed = subscriptions.map(subscription => subscription.account.email);
+            if (author && !subscribed.includes(whereClause.author)) return res.json([]);
+            if (!author) whereClause.author = { [Op.in]: subscribed };
+        }
+
         const orders = {
             new: [['createdAt', 'DESC'], ['id', 'DESC']],
             old: [['createdAt', 'ASC'], ['id', 'ASC']],
@@ -258,7 +277,7 @@ router.get('/', async (req, res) => {
         });
 
         let likedIds = [];
-        const user = getUserFromToken(req);
+        const user = req.user ?? getUserFromToken(req);
         if (user) {
             const likes = await Like.findAll({
                 where: { userId: user.id, tweetId: tweets.map(t => t.id) }

@@ -1764,3 +1764,21 @@ a.author-link:hover,
     flex-direction: column;
   }
 }
+
+
+.feed-switch,
+.profile-connections {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.feed-switch {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-connections {
+  margin-top: 12px;
+}

@@ -86,5 +86,7 @@ export const readNotificationsAPI = () => api.patch('/notifications/read');
 export const fetchPreferencesKeyAPI = signal => api.get('/profile/preferences-key', { signal });
 export const fetchMyProfileAPI = signal => api.get('/profile', { signal });
 export const fetchPublicProfileAPI = (username, signal) => api.get('/users/profile', { params: { username }, signal });
+export const followUserAPI = username => api.put('/users/' + encodeURIComponent(username) + '/follow');
+export const unfollowUserAPI = username => api.delete('/users/' + encodeURIComponent(username) + '/follow');
 export const saveProfileAPI = data => api.patch('/profile', data);
 export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar', params: { username, v: version } });

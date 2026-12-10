@@ -1,4 +1,12 @@
 export const english = {
+  'Тип ленты': 'Feed type',
+  'Все': 'All',
+  'Подписки': 'Following',
+  'Подписчики': 'Followers',
+  'Подписаться': 'Follow',
+  'Отписаться': 'Unfollow',
+  'Не удалось изменить подписку.': 'Could not change your subscription.',
+  'Здесь появятся посты пользователей, на которых вы подписаны.': 'Posts from people you follow will appear here.',
   'Скопировать ссылку': 'Copy link',
   'Ссылка скопирована': 'Link copied',
   'Ссылка на публикацию': 'Post link',

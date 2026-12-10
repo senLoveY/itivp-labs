@@ -2,13 +2,16 @@ import displayUsername from './displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
-import { fetchPublicProfileAPI } from '../api';
+import { fetchPublicProfileAPI, followUserAPI, getCurrentUser, unfollowUserAPI } from '../api';
+import { clearCache } from '../cache';
 import TweetList from '../feed/TweetList';
 
 function UserPage({ username, viewerUsername, search, onSearchChange, onBack, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
+  const [followError, setFollowError] = useState('');
+  const [savingFollow, setSavingFollow] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -22,6 +25,21 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
     return () => controller.abort();
   }, [username]);
 
+  async function toggleFollow() {
+    setSavingFollow(true);
+    setFollowError('');
+    try {
+      const change = profile.isFollowing ? unfollowUserAPI : followUserAPI;
+      const { data } = await change(profile.username);
+      setProfile(previous => ({ ...previous, ...data }));
+      clearCache();
+    } catch {
+      setFollowError('Не удалось изменить подписку.');
+    } finally {
+      setSavingFollow(false);
+    }
+  }
+
   const header = (
     <div className="profile">
       <button onClick={onBack}>{t('← Назад')}</button>
@@ -32,6 +50,18 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
           <p className="profile-status">{profile?.status || t('Посты пользователя')}</p>
         </div>
       </div>
+      {profile && (
+        <div className="profile-connections">
+          <span className="hint">{t('Подписчики')} {profile.followersCount} · {t('Подписки')} {profile.followingCount}</span>
+          {profile.id !== getCurrentUser()?.id && (
+            <button type="button" className={profile.isFollowing ? 'btn-outline' : 'btn-main'}
+              onClick={toggleFollow} disabled={savingFollow}>
+              {t(profile.isFollowing ? 'Отписаться' : 'Подписаться')}
+            </button>
+          )}
+          {followError && <p className="error" role="alert">{t(followError)}</p>}
+        </div>
+      )}
     </div>
   );
 

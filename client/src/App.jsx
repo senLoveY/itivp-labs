@@ -6,6 +6,7 @@ import SearchBar from './components/SearchBar';
 import LoginForm from './auth/LoginForm';
 import { PostClockProvider } from './feed/PostTime';
 import TweetList from './feed/TweetList';
+import FeedPage from './feed/FeedPage';
 import AdminPanel from './admin/AdminPanel';
 import StatsPage from './stats/StatsPage';
 import MyProfilePage from './profile/MyProfilePage';
@@ -202,7 +203,7 @@ function Workspace({ user, token, setToken }) {
               </div>
             }>
               <Route index element={<Navigate to="/tweets" replace />} />
-              <Route path="tweets" element={<TweetList key="feed" {...listProps} />} />
+              <Route path="tweets" element={<FeedPage {...listProps} />} />
               <Route path="tweets/:id" element={<PostRoute onTagClick={changeSearch} onAuthorClick={openProfile} />} />
               <Route path="profile" element={
                 <TweetList
