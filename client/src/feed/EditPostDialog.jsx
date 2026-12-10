@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
 import UserAvatar from '../components/UserAvatar';
@@ -8,6 +9,7 @@ import TagInput from './TagInput';
 import { collectTags } from './tags';
 
 export default function EditPostDialog({ tweet, images, onSave, onClose }) {
+  const { t } = usePreferences();
   const dialog = useRef(null);
   const textField = useRef(null);
   const request = useRef(false);
@@ -58,7 +60,7 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
       await onSave(tweet.id, content, hashtags, photosChanged ? photos : undefined);
       onClose();
     } catch (err) {
-      setError(err.message || 'Не удалось сохранить публикацию.');
+      setError(err.message || t('Не удалось сохранить публикацию.'));
       setSaving(false);
     } finally {
       request.current = false;
@@ -71,18 +73,18 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
       onClick={e => { if (e.target === e.currentTarget) dismiss(); }}>
       <form className="modal" onSubmit={save}>
         <div className="modal-head">
-          <h2 id={titleId}>Редактировать публикацию</h2>
-          <button type="button" className="modal-cancel centered-close" aria-label="Закрыть"
+          <h2 id={titleId}>{t('Редактировать публикацию')}</h2>
+          <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть')}
             onClick={dismiss} disabled={saving}><CloseIcon /></button>
         </div>
 
         <div className="modal-body">
-          <fieldset className="modal-fields edit-post-fields" disabled={saving} aria-label="Текст и теги">
+          <fieldset className="modal-fields edit-post-fields" disabled={saving} aria-label={t('Текст и теги')}>
             <div className="modal-author">
               <UserAvatar email={tweet.author} aria-hidden="true" />
               <b>{tweet.author}</b>
             </div>
-            <textarea ref={textField} aria-label="Текст публикации" placeholder="Что нового?"
+            <textarea ref={textField} aria-label={t('Текст публикации')} placeholder={t('Что нового?')}
               rows={4} maxLength={280} value={text} onChange={e => setText(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) save(e);
@@ -98,9 +100,9 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
 
         <div className="modal-foot edit-post-footer">
           <span className={text.length === 280 ? 'modal-count at-limit' : 'modal-count'}>{text.length}/280</span>
-          <button type="button" onClick={dismiss} disabled={saving}>Отмена</button>
+          <button type="button" onClick={dismiss} disabled={saving}>{t('Отмена')}</button>
           <button type="submit" className="btn-main btn-pill" disabled={saving || !content || !changed}>
-            {saving ? 'Сохраняем…' : 'Сохранить'}
+            {saving ? t('Сохраняем…') : t('Сохранить')}
           </button>
         </div>
       </form>

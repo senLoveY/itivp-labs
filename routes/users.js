@@ -1,4 +1,5 @@
 const express = require('express');
+const { createHmac } = require('node:crypto');
 const { Tweet, User, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
@@ -36,6 +37,35 @@ router.get('/profile', verifyToken, async (req, res) => {
     const user = await User.findByPk(req.user.id);
     if (!user) return res.sendStatus(404);
     res.json({ user: { id: user.id, role: user.role, ...publicProfile(user) } });
+});
+
+/**
+ * @swagger
+ * /profile/preferences-key:
+ *   get:
+ *     summary: Get the encryption key and storage slot for the current user's browser preferences
+ *     tags: [Users & Admin]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Returns a Base64 AES key and a Base64URL storage slot
+ *       401:
+ *         description: Token not provided
+ *       403:
+ *         description: Invalid token or banned account
+ *       404:
+ *         description: User not found
+ */
+router.get('/profile/preferences-key', verifyToken, isNotBanned, (req, res) => {
+    const secret = process.env.PREFERENCES_SECRET || process.env.JWT_SECRET;
+    const derive = purpose => createHmac('sha256', secret)
+        .update(`coursework:v1:preferences:${purpose}:${req.user.id}`);
+
+    res.set('Cache-Control', 'no-store').json({
+        key: derive('encryption').digest('base64'),
+        slot: derive('slot').digest('base64url')
+    });
 });
 
 router.get('/users/profile', async (req, res) => {

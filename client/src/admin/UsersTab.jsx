@@ -1,13 +1,15 @@
+import { usePreferences } from '../preferences/context';
 import { useState } from 'react';
 import { banUserAPI, unbanUserAPI, changeRoleAPI, getCurrentUser } from '../api';
 import Loader from '../components/Loader';
 
 function UsersTab({ users, loading, error, onReload, onNotice }) {
+  const { t, language } = usePreferences();
   const me = getCurrentUser();
   const [search, setSearch] = useState('');
 
   function errorText(err) {
-    return err.response?.data?.error || 'сервер недоступен';
+    return err.response?.data?.error || t('сервер недоступен');
   }
 
   async function runAction(request, message) {
@@ -16,23 +18,23 @@ function UsersTab({ users, loading, error, onReload, onNotice }) {
       onNotice(message);
       onReload();
     } catch (err) {
-      onNotice('Ошибка: ' + errorText(err));
+      onNotice(t('Ошибка:') + ' ' + errorText(err));
     }
   }
 
   function ban(user) {
-    const reason = window.prompt(`Причина бана для ${user.email}:`);
+    const reason = window.prompt(`${t('Причина бана для')} ${user.email}:`);
     if (reason === null) return;
-    runAction(() => banUserAPI(user.id, reason.trim() || 'Причина не указана'), `${user.email} забанен`);
+    runAction(() => banUserAPI(user.id, reason.trim() || t('Причина не указана')), `${user.email} ${t('забанен')}`);
   }
 
   function unban(user) {
-    runAction(() => unbanUserAPI(user.id), `${user.email} разбанен`);
+    runAction(() => unbanUserAPI(user.id), `${user.email} ${t('разбанен')}`);
   }
 
   function toggleRole(user) {
     const role = user.role === 'admin' ? 'user' : 'admin';
-    runAction(() => changeRoleAPI(user.id, role), `${user.email} теперь ${role}`);
+    runAction(() => changeRoleAPI(user.id, role), `${user.email} ${t('теперь')} ${role}`);
   }
 
   const shownUsers = users.filter(u => u.email.toLowerCase().includes(search.toLowerCase()));
@@ -42,24 +44,24 @@ function UsersTab({ users, loading, error, onReload, onNotice }) {
       <div className="search">
         <input
           type="text"
-          placeholder="Поиск по email"
+          placeholder={t('Поиск по email')}
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
-        <p className="hint">Найдено: {shownUsers.length}</p>
+        <p className="hint">{t('Найдено:')} {shownUsers.length}</p>
       </div>
 
       {loading && <Loader />}
 
       {error && (
         <div className="message">
-          <p className="error">{error}</p>
-          <button className="btn-main" onClick={onReload}>Повторить</button>
+          <p className="error">{t('Не удалось загрузить пользователей:')} {t(error)}</p>
+          <button className="btn-main" onClick={onReload}>{t('Повторить')}</button>
         </div>
       )}
 
       {!loading && !error && shownUsers.length === 0 && (
-        <p className="hint message">Ничего не найдено</p>
+        <p className="hint message">{t('Ничего не найдено')}</p>
       )}
 
       {!loading && !error && shownUsers.length > 0 && (
@@ -69,10 +71,10 @@ function UsersTab({ users, loading, error, onReload, onNotice }) {
               <tr>
                 <th>ID</th>
                 <th>Email</th>
-                <th>Роль</th>
-                <th>Статус</th>
-                <th>Регистрация</th>
-                <th className="right">Действия</th>
+                <th>{t('Роль')}</th>
+                <th>{t('Статус')}</th>
+                <th>{t('Регистрация')}</th>
+                <th className="right">{t('Действия')}</th>
               </tr>
             </thead>
             <tbody>
@@ -82,33 +84,33 @@ function UsersTab({ users, loading, error, onReload, onNotice }) {
                   <td>{user.email}</td>
                   <td>
                     <span className={user.role === 'admin' ? 'pill pill-dark' : 'pill'}>
-                      {user.role === 'admin' ? 'админ' : 'пользователь'}
+                      {user.role === 'admin' ? t('админ') : t('пользователь')}
                     </span>
                   </td>
                   <td>
                     {user.isBanned ? (
                       <>
-                        <span className="pill pill-red">забанен</span>
+                        <span className="pill pill-red">{t('забанен')}</span>
                         <div className="hint">{user.banReason}</div>
                       </>
                     ) : (
-                      <span className="pill">активен</span>
+                      <span className="pill">{t('активен')}</span>
                     )}
                   </td>
-                  <td>{new Date(user.createdAt).toLocaleDateString()}</td>
+                  <td>{new Date(user.createdAt).toLocaleDateString(language)}</td>
                   <td>
                     {user.id === me?.id ? (
-                      <div className="hint right">это вы</div>
+                      <div className="hint right">{t('это вы')}</div>
                     ) : (
                       <div className="admin-actions">
                         <div>
-                          {user.isBanned && <button onClick={() => unban(user)}>Разбанить</button>}
+                          {user.isBanned && <button onClick={() => unban(user)}>{t('Разбанить')}</button>}
                           {!user.isBanned && user.role !== 'admin' && (
-                            <button className="btn-danger" onClick={() => ban(user)}>Забанить</button>
+                            <button className="btn-danger" onClick={() => ban(user)}>{t('Забанить')}</button>
                           )}
                         </div>
                         <button onClick={() => toggleRole(user)}>
-                          {user.role === 'admin' ? 'Снять админа' : 'Сделать админом'}
+                          {user.role === 'admin' ? t('Снять админа') : t('Сделать админом')}
                         </button>
                       </div>
                     )}

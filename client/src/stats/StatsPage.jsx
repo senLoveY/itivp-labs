@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { usePreferences } from '../preferences/context';
+import { useState, useEffect, useCallback } from 'react';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js';
 import { Bar } from 'react-chartjs-2';
 import { fetchMyStatsAPI } from '../api';
@@ -6,13 +7,16 @@ import Loader from '../components/Loader';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
-const BAR_COLOR = '#333';
+const chartColors = {
+  light: { bar: '#333', x: '#777', y: '#555', grid: '#eee' },
+  dark: { bar: '#aeb7c5', x: '#a1a1aa', y: '#d4d4d8', grid: '#333338' }
+};
 
 function shorten(text, length = 30) {
   return text.length > length ? text.slice(0, length) + '…' : text;
 }
 
-function barOptions(fullLabels, valueLabel = 'Лайков') {
+function barOptions(fullLabels, valueLabel, colors) {
   return {
     indexAxis: 'y',
     maintainAspectRatio: false,
@@ -29,12 +33,12 @@ function barOptions(fullLabels, valueLabel = 'Лайков') {
     scales: {
       x: {
         beginAtZero: true,
-        ticks: { precision: 0, color: '#888' },
-        grid: { color: '#eee' },
+        ticks: { precision: 0, color: colors.x },
+        grid: { color: colors.grid },
         border: { display: false }
       },
       y: {
-        ticks: { color: '#555' },
+        ticks: { color: colors.y },
         grid: { display: false },
         border: { display: false }
       }
@@ -42,12 +46,12 @@ function barOptions(fullLabels, valueLabel = 'Лайков') {
   };
 }
 
-function barData(labels, values) {
+function barData(labels, values, colors) {
   return {
     labels,
     datasets: [{
       data: values,
-      backgroundColor: BAR_COLOR,
+      backgroundColor: colors.bar,
       borderRadius: 4,
       borderSkipped: 'start',
       barThickness: 18
@@ -56,11 +60,13 @@ function barData(labels, values) {
 }
 
 function StatsPage() {
+  const { t, theme } = usePreferences();
+  const colors = chartColors[theme];
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  function loadStats() {
+  const loadStats = useCallback(() => {
     fetchMyStatsAPI()
       .then(res => {
         setStats(res.data);
@@ -68,14 +74,14 @@ function StatsPage() {
         setLoading(false);
       })
       .catch(err => {
-        setError('Не удалось загрузить статистику: ' + (err.response?.data?.error || 'сервер недоступен'));
+        setError(err.response?.data?.error || 'сервер недоступен');
         setLoading(false);
       });
-  }
+  }, []);
 
   useEffect(() => {
     loadStats();
-  }, []);
+  }, [loadStats]);
 
   function retry() {
     setLoading(true);
@@ -91,8 +97,8 @@ function StatsPage() {
     return (
       <div className="feed stats">
         <div className="message">
-          <p className="error">{error}</p>
-          <button className="btn-main" onClick={retry}>Повторить</button>
+          <p className="error">{t('Не удалось загрузить статистику:')} {t(error)}</p>
+          <button className="btn-main" onClick={retry}>{t('Повторить')}</button>
         </div>
       </div>
     );
@@ -103,7 +109,7 @@ function StatsPage() {
   if (totals.posts === 0) {
     return (
       <div className="feed stats">
-        <p className="hint message">У вас пока нет постов. Напишите первый твит в ленте – и здесь появится статистика.</p>
+        <p className="hint message">{t('У вас пока нет постов. Напишите первый твит в ленте – и здесь появится статистика.')}</p>
       </div>
     );
   }
@@ -114,71 +120,71 @@ function StatsPage() {
     <div className="feed stats">
       <div className="stat-cards">
         <div className="stat-card">
-          <div className="hint">Постов</div>
+          <div className="hint">{t('Постов')}</div>
           <div className="stat-value">{totals.posts}</div>
         </div>
         <div className="stat-card">
-          <div className="hint">Лайков</div>
+          <div className="hint">{t('Лайков')}</div>
           <div className="stat-value">{totals.likes}</div>
         </div>
         <div className="stat-card">
-          <div className="hint">В среднем на пост</div>
+          <div className="hint">{t('В среднем на пост')}</div>
           <div className="stat-value">{totals.average}</div>
         </div>
         <div className="stat-card">
-          <div className="hint">Лучший пост</div>
+          <div className="hint">{t('Лучший пост')}</div>
           <div className="stat-value">♥ {totals.best.likesCount}</div>
           <div className="hint">{shorten(totals.best.content, 40)}</div>
         </div>
       </div>
 
       <div className="stat-block">
-        <h3>Лайки по постам</h3>
-        <p className="hint">Топ-{topTweets.length} ваших постов по количеству лайков</p>
+        <h3>{t('Лайки по постам')}</h3>
+        <p className="hint">{t('Топ-')}{topTweets.length} {t('ваших постов по количеству лайков')}</p>
         <div className="chart" style={{ height: topTweets.length * 32 + 40 }}>
           <Bar
-            data={barData(topTweets.map(t => shorten(t.content)), topTweets.map(t => t.likesCount))}
-            options={barOptions(topTweets.map(t => t.content))}
+            data={barData(topTweets.map(t => shorten(t.content)), topTweets.map(t => t.likesCount), colors)}
+            options={barOptions(topTweets.map(t => t.content), t('Лайков'), colors)}
           />
         </div>
       </div>
 
       <div className="stat-block">
-        <h3>Самые обсуждаемые посты</h3>
-        <p className="hint">Топ-5 ваших постов по количеству комментариев и ответов</p>
-        {discussed === null && <p className="error">Не удалось загрузить комментарии.</p>}
-        {discussed?.length === 0 && <p className="hint">К вашим постам пока нет комментариев.</p>}
+        <h3>{t('Самые обсуждаемые посты')}</h3>
+        <p className="hint">{t('Топ-5 ваших постов по количеству комментариев и ответов')}</p>
+        {discussed === null && <p className="error">{t('Не удалось загрузить комментарии.')}</p>}
+        {discussed?.length === 0 && <p className="hint">{t('К вашим постам пока нет комментариев.')}</p>}
         {discussed?.length > 0 && (
           <div className="chart" style={{ height: discussed.length * 32 + 40 }}>
             <Bar
-              data={barData(discussed.map(t => shorten(t.content)), discussed.map(t => t.total))}
-              options={barOptions(discussed.map(t => t.content), 'Комментариев и ответов')}
+              data={barData(discussed.map(t => shorten(t.content)), discussed.map(t => t.total), colors)}
+              options={barOptions(discussed.map(t => t.content), t('Комментариев и ответов'), colors)}
             />
           </div>
         )}
       </div>
 
       <div className="stat-block">
-        <h3>Лайки по тегам</h3>
-        <p className="hint">Сумма лайков постов с каждым тегом</p>
+        <h3>{t('Лайки по тегам')}</h3>
+        <p className="hint">{t('Сумма лайков постов с каждым тегом')}</p>
         {tags.length === 0 ? (
-          <p className="hint">В ваших постах нет тегов.</p>
+          <p className="hint">{t('В ваших постах нет тегов.')}</p>
         ) : (
           <>
             <div className="chart" style={{ height: tags.length * 32 + 40 }}>
               <Bar
-                data={barData(tags.map(t => t.tag), tags.map(t => t.likes))}
-                options={barOptions(tags.map(t => t.tag))}
+                data={barData(tags.map(t => t.tag), tags.map(t => t.likes), colors)}
+                options={barOptions(tags.map(t => t.tag), t('Лайков'), colors)}
               />
             </div>
 
             <table className="admin-table stat-table">
               <thead>
                 <tr>
-                  <th>Тег</th>
-                  <th className="right">Постов</th>
-                  <th className="right">Лайков</th>
-                  <th className="right">В среднем на пост</th>
+                  <th>{t('Тег')}</th>
+                  <th className="right">{t('Постов')}</th>
+                  <th className="right">{t('Лайков')}</th>
+                  <th className="right">{t('В среднем на пост')}</th>
                 </tr>
               </thead>
               <tbody>

@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef } from 'react';
 import { fetchCommentsAPI, createCommentAPI, getCurrentUser } from '../api';
 import { socket } from '../socket';
@@ -8,9 +9,9 @@ function errorText(err) {
   return err.response?.data?.error || 'сервер недоступен';
 }
 
-function typingText(emails) {
-  if (emails.length === 1) return `${emails[0]} печатает…`;
-  return `${emails.length} ${emails.length < 5 ? 'человека' : 'человек'} печатают…`;
+function typingText(emails, t) {
+  if (emails.length === 1) return `${emails[0]} ${t('печатает…')}`;
+  return `${emails.length} ${t(emails.length < 5 ? 'человека' : 'человек')} ${t('печатают…')}`;
 }
 
 function upsert(list, comment) {
@@ -25,6 +26,7 @@ const PREVIEW_REPLIES = 2;
 const PAGE = 20;
 
 function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, onAuthorClick }) {
+  const { t } = usePreferences();
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -42,7 +44,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
         setComments(res.data.comments);
         setHasMore(res.data.comments.length < res.data.total);
       })
-      .catch(err => setError('Не удалось загрузить комментарии: ' + errorText(err)))
+      .catch(err => setError({ title: 'Не удалось загрузить комментарии:', detail: errorText(err) }))
       .finally(() => setLoading(false));
   }, [tweetId, full]);
 
@@ -54,7 +56,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
         setComments(prev => [...prev, ...res.data.comments.filter(c => !prev.some(p => p._id === c._id))]);
         setHasMore(res.data.comments.length === PAGE);
       })
-      .catch(err => setError('Не удалось загрузить комментарии: ' + errorText(err)))
+      .catch(err => setError({ title: 'Не удалось загрузить комментарии:', detail: errorText(err) }))
       .finally(() => setLoadingMore(false));
   }
 
@@ -145,7 +147,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       setComments(prev => upsert(prev, res.data));
       setText('');
     } catch (err) {
-      setError('Не удалось отправить комментарий: ' + errorText(err));
+      setError({ title: 'Не удалось отправить комментарий:', detail: errorText(err) });
     } finally {
       setSending(false);
     }
@@ -167,18 +169,18 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       <form className="comment-form" onSubmit={send}>
         <input
           type="text"
-          placeholder="Написать комментарий..."
+          placeholder={t('Написать комментарий...')}
           value={text}
           onChange={e => changeText(e.target.value)}
           maxLength={280}
         />
-        <button className="btn-main" disabled={sending || !text.trim()}>Отправить</button>
-        {typers.length > 0 && <span className="hint typing">{typingText(typers)}</span>}
+        <button className="btn-main" disabled={sending || !text.trim()}>{t('Отправить')}</button>
+        {typers.length > 0 && <span className="hint typing">{typingText(typers, t)}</span>}
       </form>
 
-      {error && <p className="error comment-error">{error}</p>}
+      {error && <p className="error comment-error">{t(error.title)} {t(error.detail)}</p>}
       {loading && <Loader />}
-      {!loading && !error && comments.length === 0 && <p className="hint">Комментариев пока нет</p>}
+      {!loading && !error && comments.length === 0 && <p className="hint">{t('Комментариев пока нет')}</p>}
 
       {visible.map(comment => (
         <CommentItem
@@ -194,7 +196,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       {full && hasMore && <div ref={sentinel}>{loadingMore && <Loader />}</div>}
       {!full && !loading && commentsCount > shown && (
         <button className="show-all" onClick={onShowAll}>
-          Все комментарии ({commentsCount})
+          {t('Все комментарии (')}{commentsCount})
         </button>
       )}
     </div>

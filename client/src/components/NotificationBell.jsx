@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { usePreferences } from '../preferences/context';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { fetchNotificationsAPI, readNotificationsAPI } from '../api';
 import { socket } from '../socket';
 import { BellIcon } from './Icons';
@@ -9,11 +10,13 @@ const TITLES = {
   reply: 'Новый ответ'
 };
 
-function notificationText(n) {
-  return `${TITLES[n.type]} от ${n.from}`;
+function notificationText(n, t) {
+  return `${t(TITLES[n.type] ?? n.type)} ${t('от')} ${n.from}`;
 }
 
 function NotificationBell({ onToast }) {
+  const { t, language } = usePreferences();
+  const notify = useEffectEvent(n => onToast(notificationText(n, t)));
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
@@ -32,7 +35,7 @@ function NotificationBell({ onToast }) {
     function onNotification(n) {
       setItems(prev => [n, ...prev].slice(0, 20));
       setUnread(prev => prev + 1);
-      onToast(notificationText(n));
+      notify(n);
     }
 
     function onRead() {
@@ -49,7 +52,7 @@ function NotificationBell({ onToast }) {
       socket.off('notification', onNotification);
       socket.off('notifications:read', onRead);
     };
-  }, [onToast]);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -89,24 +92,24 @@ function NotificationBell({ onToast }) {
 
   return (
     <div className="bell" ref={box}>
-      <button className={open ? 'side-link active' : 'side-link'} onClick={toggle} title="Уведомления">
+      <button className={open ? 'side-link active' : 'side-link'} onClick={toggle} title={t('Уведомления')}>
         <span className="bell-icon">
           <BellIcon />
           {unread > 0 && <span className="bell-badge">{unread > 9 ? '9+' : unread}</span>}
         </span>
-        <span className="side-label">Уведомления</span>
+        <span className="side-label">{t('Уведомления')}</span>
       </button>
 
       {open && (
         <div className="bell-menu">
-          {items.length === 0 && <p className="hint bell-empty">Уведомлений пока нет</p>}
+          {items.length === 0 && <p className="hint bell-empty">{t('Уведомлений пока нет')}</p>}
           {items.map(n => (
             <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
               <div>
-                <b>{TITLES[n.type]}</b> от {n.from}
+                <b>{t(TITLES[n.type] ?? n.type)}</b> {t('от')} {n.from}
               </div>
               {n.text && <div className="bell-text">«{n.text}»</div>}
-              <div className="hint">{new Date(n.createdAt).toLocaleString()}</div>
+              <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>
             </div>
           ))}
         </div>

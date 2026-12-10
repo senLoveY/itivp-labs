@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
 import useObjectURLs from '../hooks/useObjectURLs';
@@ -9,6 +10,7 @@ import TagInput from './TagInput';
 import { collectTags } from './tags';
 
 function TweetForm({ sending, onAdd }) {
+  const { t } = usePreferences();
   const email = localStorage.getItem('email') || '';
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
@@ -28,16 +30,16 @@ function TweetForm({ sending, onAdd }) {
     const files = Array.from(fileList);
     if (!files.length) return;
     if (attachments.length + files.length > 4) {
-      setImageError('Можно прикрепить до четырёх изображений.');
+      setImageError(t('Можно прикрепить до четырёх изображений.'));
       return;
     }
     if (files.some(file => !/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name) &&
         !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(file.type))) {
-      setImageError('Выбери изображения JPEG, PNG, WebP, GIF или AVIF.');
+      setImageError(t('Выбери изображения JPEG, PNG, WebP, GIF или AVIF.'));
       return;
     }
     if (files.some(file => file.size > 10 * 1024 * 1024)) {
-      setImageError('Каждое изображение должно весить не больше 10 МБ.');
+      setImageError(t('Каждое изображение должно весить не больше 10 МБ.'));
       return;
     }
     setImageError('');
@@ -110,9 +112,9 @@ function TweetForm({ sending, onAdd }) {
     <>
       <div className="compose-row" onClick={() => !sending && setOpen(true)}>
         <UserAvatar email={email} />
-        <span className="compose-placeholder">Что нового?</span>
+        <span className="compose-placeholder">{t('Что нового?')}</span>
         <button type="button" className="btn-outline" disabled={sending}>
-          {sending ? 'Отправка...' : 'Опубликовать'}
+          {sending ? t('Отправка...') : t('Опубликовать')}
         </button>
       </div>
 
@@ -149,8 +151,8 @@ function TweetForm({ sending, onAdd }) {
             attachImages(e.dataTransfer.files);
           }}>
           <div className="modal-head">
-            <h2 id={titleId}>Новая публикация</h2>
-            <button type="button" className="modal-cancel centered-close" aria-label="Закрыть окно"
+            <h2 id={titleId}>{t('Новая публикация')}</h2>
+            <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть окно')}
               onClick={closeComposer}><CloseIcon /></button>
           </div>
 
@@ -162,8 +164,8 @@ function TweetForm({ sending, onAdd }) {
               </div>
               <textarea
                 ref={textField}
-                aria-label="Текст публикации"
-                placeholder="Что нового?"
+                aria-label={t('Текст публикации')}
+                placeholder={t('Что нового?')}
                 value={text}
                 onChange={e => setText(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -184,14 +186,14 @@ function TweetForm({ sending, onAdd }) {
             </div>
           </div>
 
-          {draggingImage && <div className="modal-drop-hint">Отпусти изображения, чтобы прикрепить</div>}
+          {draggingImage && <div className="modal-drop-hint">{t('Отпусти изображения, чтобы прикрепить')}</div>}
           <div className="modal-foot">
             <div className="post-image-picker">
               <input ref={imagePicker} type="file" hidden multiple
                 accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectImages} />
               <button type="button" className="attachment-button"
-                aria-label="Прикрепить фото"
-                title="Прикрепить фото (до 4, по 10 МБ)"
+                aria-label={t('Прикрепить фото')}
+                title={t('Прикрепить фото (до 4, по 10 МБ)')}
                 disabled={attachments.length >= 4}
                 onClick={() => imagePicker.current.click()}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -204,7 +206,7 @@ function TweetForm({ sending, onAdd }) {
               {text.length}/280
             </span>
             <button type="submit" className="btn-main btn-pill" disabled={!text.trim() || sending}>
-              Опубликовать
+              {t('Опубликовать')}
             </button>
           </div>
         </form>

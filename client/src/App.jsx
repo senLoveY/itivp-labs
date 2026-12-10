@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { usePreferences } from './preferences/context';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import SearchBar from './components/SearchBar';
@@ -16,6 +17,7 @@ import { getCurrentUser, setOnTokenExpired, tokenExpired } from './api';
 import { clearCache } from './cache';
 import { socket, connectSocket, disconnectSocket } from './socket';
 import { OnlineContext } from './online';
+import PreferencesProvider from './preferences/PreferencesProvider';
 import './App.css';
 
 function UserRoute(props) {
@@ -25,6 +27,17 @@ function UserRoute(props) {
 
 function App() {
   const [token, setToken] = useState(() => getCurrentUser() ? localStorage.getItem('token') : null);
+  const user = token ? getCurrentUser() : null;
+
+  return (
+    <PreferencesProvider key={user?.id ?? 'guest'} signedIn={Boolean(user)}>
+      <Workspace user={user} token={token} setToken={setToken} />
+    </PreferencesProvider>
+  );
+}
+
+function Workspace({ user, token, setToken }) {
+  const { t } = usePreferences();
   const location = useLocation();
   const navigate = useNavigate();
   const { pathname } = location;
@@ -39,6 +52,10 @@ function App() {
     setToasts(prev => [...prev, { id, text }]);
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
   }, []);
+
+  const showConnectionToast = useEffectEvent((message, email) => {
+    showToast(email ? email + ' ' + t(message) : t(message));
+  });
 
   function logout() {
     localStorage.removeItem('token');
@@ -73,7 +90,7 @@ function App() {
 
     function onUserOnline(email) {
       setOnline(prev => new Set(prev).add(email));
-      showToast(`${email} в сети`);
+      showConnectionToast('в сети', email);
     }
 
     function onUserOffline(email) {
@@ -82,13 +99,13 @@ function App() {
         next.delete(email);
         return next;
       });
-      showToast(`${email} вышел`);
+      showConnectionToast('вышел', email);
     }
 
     let lost = false;
 
     function onConnect() {
-      if (lost) showToast('Соединение восстановлено');
+      if (lost) showConnectionToast('Соединение восстановлено');
       lost = false;
       setConnectionLost(false);
     }
@@ -128,7 +145,7 @@ function App() {
       setOnline(new Set());
       setConnectionLost(false);
     };
-  }, [token, showToast]);
+  }, [token]);
 
   function openPost(tweet) {
     navigate('/tweets/' + tweet.id, { state: { fromFeed: true } });
@@ -144,7 +161,6 @@ function App() {
     navigate(from ? from.pathname + from.search + from.hash : '/tweets', { replace: true });
   }
 
-  const user = token ? getCurrentUser() : null;
   const isAdmin = user?.role === 'admin';
   const listProps = {
     search,
@@ -184,9 +200,9 @@ function App() {
                   author={user?.email}
                   header={<MyProfilePage version={avatarVersion} onSaved={() => {
                     setAvatarVersion(value => value + 1);
-                    showToast('Профиль сохранён');
+                    showToast(t('Профиль сохранён'));
                   }} />}
-                  title="Публикации"
+                  title={t('Публикации')}
                   showForm={false}
                   showSort
                   {...listProps}
@@ -197,12 +213,12 @@ function App() {
               <Route element={<PrivateRoute user={user} admin />}>
                 <Route path="admin" element={<AdminPanel />} />
               </Route>
-              <Route path="*" element={<p className="feed message">Страница не найдена. <Link to="/tweets">К ленте</Link></p>} />
+              <Route path="*" element={<p className="feed message">{t('Страница не найдена.')} <Link to="/tweets">{t('К ленте')}</Link></p>} />
             </Route>
           </Route>
         </Routes>
 
-        {connectionLost && <div className="connection-lost">Нет соединения с сервером, переподключение…</div>}
+        {connectionLost && <div className="connection-lost">{t('Нет соединения с сервером, переподключение…')}</div>}
         <Toasts toasts={toasts} />
       </PostClockProvider>
     </OnlineContext.Provider>

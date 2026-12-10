@@ -1,18 +1,20 @@
+import { usePreferences } from '../preferences/context';
 import { SearchIcon } from './Icons';
 
 function SearchBar({ value, onChange }) {
+  const { t } = usePreferences();
   return (
     <div className="topbar">
       <div className="search-bar">
         <SearchIcon />
         <input
           type="text"
-          placeholder="Поиск по твитам"
+          placeholder={t('Поиск по твитам')}
           value={value}
           onChange={e => onChange(e.target.value)}
         />
         {value && (
-          <button className="search-clear" onClick={() => onChange('')} title="Очистить">
+          <button className="search-clear" onClick={() => onChange('')} title={t('Очистить')}>
             ×
           </button>
         )}

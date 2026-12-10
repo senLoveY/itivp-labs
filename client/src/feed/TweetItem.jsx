@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useContext, useRef, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
 import CloseIcon from '../components/CloseIcon';
@@ -9,6 +10,7 @@ import { tweetImageURL } from '../api';
 import { OnlineContext } from '../online';
 
 function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTagClick, onAuthorClick, onOpenPost }) {
+  const { t } = usePreferences();
   const [editing, setEditing] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const online = useContext(OnlineContext);
@@ -53,7 +55,7 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
   return (
     <div className="tweet">
       <UserAvatar email={tweet.author} className="author-link" onClick={() => onAuthorClick(tweet.author)}>
-        {online.has(tweet.author) && <span className="online-dot" title="В сети" />}
+        {online.has(tweet.author) && <span className="online-dot" title={t('В сети')} />}
       </UserAvatar>
 
       <div className="tweet-body">
@@ -87,17 +89,17 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
                 {images.map((image, index) => (
                   <button key={image.key} type="button" className="post-image-trigger"
                     style={{ '--media-ratio': image.width / image.height || 1 }}
-                    aria-label={`Увеличить изображение ${index + 1}`} onClick={() => {
+                    aria-label={`${t('Увеличить изображение')} ${index + 1}`} onClick={() => {
                       setSelectedImage(index);
                       imageDialog.current.showModal();
                     }}>
-                    <img className="post-image" src={tweetImageURL(tweet.id, index, image.key)} alt={`Изображение ${index + 1} к публикации`}
+                    <img className="post-image" src={tweetImageURL(tweet.id, index, image.key)} alt={`${t('Изображение')} ${index + 1} ${t('к публикации')}`}
                       draggable={false} loading="lazy" width={image.width} height={image.height} />
                   </button>
                 ))}
               </div>
             </div>
-            <dialog ref={imageDialog} className="image-dialog" aria-label="Изображения к публикации"
+            <dialog ref={imageDialog} className="image-dialog" aria-label={t('Изображения к публикации')}
               onClick={e => {
                 if (e.target === e.currentTarget) e.currentTarget.close();
               }}
@@ -106,16 +108,16 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
                 e.preventDefault();
                 stepImage(e.key === 'ArrowLeft' ? -1 : 1);
               }}>
-              <button type="button" className="image-dialog-close centered-close" autoFocus aria-label="Закрыть"
+              <button type="button" className="image-dialog-close centered-close" autoFocus aria-label={t('Закрыть')}
                 onClick={() => imageDialog.current.close()}>
                 <CloseIcon />
               </button>
-              <img src={tweetImageURL(tweet.id, visibleImage, images[visibleImage].key)} alt={`Изображение ${visibleImage + 1} к публикации`} loading="lazy" />
+              <img src={tweetImageURL(tweet.id, visibleImage, images[visibleImage].key)} alt={`${t('Изображение')} ${visibleImage + 1} ${t('к публикации')}`} loading="lazy" />
               {images.length > 1 && (
                 <div className="image-gallery-nav">
-                  <button type="button" aria-label="Предыдущее изображение" onClick={() => stepImage(-1)}>‹</button>
+                  <button type="button" aria-label={t('Предыдущее изображение')} onClick={() => stepImage(-1)}>‹</button>
                   <span aria-live="polite">{visibleImage + 1} / {images.length}</span>
-                  <button type="button" aria-label="Следующее изображение" onClick={() => stepImage(1)}>›</button>
+                  <button type="button" aria-label={t('Следующее изображение')} onClick={() => stepImage(1)}>›</button>
                 </div>
               )}
             </dialog>
@@ -145,15 +147,15 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
             className={showComments || full ? 'comments-btn open' : 'comments-btn'}
             onClick={() => !full && setShowComments(!showComments)}
             disabled={tweet.pending}
-            title="Комментарии"
+            title={t('Комментарии')}
           >
             <CommentIcon />
             {commentsCount > 0 && commentsCount}
           </button>
           {canChange && (
             <>
-              <button onClick={() => setEditing(true)} disabled={tweet.pending}>Изменить</button>
-              <button onClick={() => onDelete(tweet.id)} disabled={tweet.pending}>Удалить</button>
+              <button onClick={() => setEditing(true)} disabled={tweet.pending}>{t('Изменить')}</button>
+              <button onClick={() => onDelete(tweet.id)} disabled={tweet.pending}>{t('Удалить')}</button>
             </>
           )}
         </div>

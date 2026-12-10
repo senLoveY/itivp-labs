@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, likeTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
 import { getCache, setCache, clearCache } from '../cache';
@@ -23,6 +24,7 @@ function TweetList({
   onAuthorClick,
   onOpenPost
 }) {
+  const { t } = usePreferences();
   const user = getCurrentUser();
   const [tweets, setTweets] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +77,7 @@ function TweetList({
         setLoadingMore(false);
       })
       .catch(err => {
-        setNotice('Не удалось загрузить твиты: ' + errorText(err));
+        setNotice(t('Не удалось загрузить твиты:') + ' ' + errorText(err));
         setLoadingMore(false);
       });
   }
@@ -119,8 +121,8 @@ function TweetList({
   }, [notice]);
 
   useEffect(() => {
-    document.title = `Твиты (${tweets.length})`;
-  }, [tweets.length]);
+    document.title = `${t('Твиты (')}${tweets.length})`;
+  }, [tweets.length, t]);
 
   // счётчики комментариев запрашиваются одним запросом для новых твитов в ленте
   useEffect(() => {
@@ -213,7 +215,7 @@ function TweetList({
       return true;
     } catch (err) {
       setTweets(prev => prev.filter(t => t.id !== tempId));
-      setNotice('Не удалось добавить твит: ' + errorText(err));
+      setNotice(t('Не удалось добавить твит:') + ' ' + errorText(err));
       return false;
     } finally {
       setSending(false);
@@ -221,7 +223,7 @@ function TweetList({
   }
 
   function errorText(err) {
-    return err.response?.data?.error || 'сервер недоступен';
+    return err.response?.data?.error || t('сервер недоступен');
   }
 
   async function deleteTweet(id) {
@@ -235,7 +237,7 @@ function TweetList({
       clearCache();
     } catch (err) {
       setTweets(prev => [...prev.slice(0, index), removed, ...prev.slice(index)]);
-      setNotice('Не удалось удалить твит: ' + errorText(err));
+      setNotice(t('Не удалось удалить твит:') + ' ' + errorText(err));
     }
   }
 
@@ -254,7 +256,7 @@ function TweetList({
       setTweets(prev => prev.map(t => (t.id === id ? { ...t, liked: res.data.liked, likesCount: res.data.likesCount } : t)));
     } catch (err) {
       setTweets(prev => prev.map(t => (t.id === id ? { ...t, liked: old.liked, likesCount: old.likesCount } : t)));
-      setNotice('Не удалось поставить лайк: ' + errorText(err));
+      setNotice(t('Не удалось поставить лайк:') + ' ' + errorText(err));
     } finally {
       liking.current.delete(id);
     }
@@ -275,7 +277,7 @@ function TweetList({
       setTweets(prev => prev.map(t => (t.id === id ? { ...res.data, liked: t.liked } : t)));
     } catch (err) {
       setTweets(prev => prev.map(t => (t.id === id ? old : t)));
-      throw new Error('Не удалось сохранить публикацию: ' + errorText(err), { cause: err });
+      throw new Error(t('Не удалось сохранить публикацию:') + ' ' + errorText(err), { cause: err });
     }
   }
 
@@ -288,9 +290,9 @@ function TweetList({
           {title && <h2 className="toolbar-title">{title}</h2>}
           {showSort && (
             <select value={sort} onChange={e => setSort(e.target.value)}>
-              <option value="new">Сначала новые</option>
-              <option value="old">Сначала старые</option>
-              <option value="likes">По лайкам</option>
+              <option value="new">{t('Сначала новые')}</option>
+              <option value="old">{t('Сначала старые')}</option>
+              <option value="likes">{t('По лайкам')}</option>
             </select>
           )}
         </div>
@@ -300,13 +302,13 @@ function TweetList({
 
       {fresh.length > 0 && (
         <button className="fresh-btn" onClick={showFresh}>
-          Новые посты ({fresh.length})
+          {t('Новые посты (')}{fresh.length})
         </button>
       )}
 
       {search && (
         <p className="hint search-info">
-          Результаты по запросу «{search}»
+          {t('Результаты по запросу «')}{search}»
         </p>
       )}
 
@@ -316,12 +318,12 @@ function TweetList({
 
       {error && (
         <div className="message">
-          <p className="error">{error}</p>
-          <button className="btn-main" onClick={retry}>Повторить</button>
+          <p className="error">{t(error)}</p>
+          <button className="btn-main" onClick={retry}>{t('Повторить')}</button>
         </div>
       )}
 
-      {!loading && !error && tweets.length === 0 && <p className="hint message">Ничего не найдено</p>}
+      {!loading && !error && tweets.length === 0 && <p className="hint message">{t('Ничего не найдено')}</p>}
 
       {tweets.map(tweet => (
         <TweetItem
@@ -339,7 +341,7 @@ function TweetList({
       ))}
 
       {loadingMore && <Loader />}
-      {!loading && !error && !hasMore && tweets.length > 0 && <p className="hint message">Больше твитов нет</p>}
+      {!loading && !error && !hasMore && tweets.length > 0 && <p className="hint message">{t('Больше твитов нет')}</p>}
     </div>
   );
 }

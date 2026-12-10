@@ -1,8 +1,10 @@
+import { usePreferences } from '../preferences/context';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import CloseIcon from '../components/CloseIcon';
 
 export default function SortablePostImages({ items, onMove, onRemove, disabled = false }) {
+  const { t } = usePreferences();
   const pointer = useRef(null);
   const grid = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -39,13 +41,13 @@ export default function SortablePostImages({ items, onMove, onRemove, disabled =
   if (!items.length) return null;
 
   return (
-    <div ref={grid} className="sortable-post-images" aria-label="Вложения">
+    <div ref={grid} className="sortable-post-images" aria-label={t('Вложения')}>
       {items.map((item, index) => (
         <div key={item.id} data-photo-index={index}
           className={`sortable-photo${drag?.index === index ? ' is-source' : ''}${drag?.target === index && drag.index !== index ? ' is-target' : ''}`}>
           <button type="button" className="sortable-photo-handle" disabled={disabled || items.length < 2}
-            aria-label={`Переместить фото ${index + 1} из ${items.length}`}
-            title={items.length > 1 ? 'Перетащить фото' : undefined}
+            aria-label={`${t('Переместить фото')} ${index + 1} ${t('из')} ${items.length}`}
+            title={items.length > 1 ? t('Перетащить фото') : undefined}
             onPointerDown={e => start(e, index)}
             onPointerMove={move}
             onPointerUp={e => finish(e, true)}
@@ -58,10 +60,10 @@ export default function SortablePostImages({ items, onMove, onRemove, disabled =
               const target = index + delta;
               if (target >= 0 && target < items.length) onMove(index, target);
             }}>
-            <img src={item.src} alt={item.alt || `Фото ${index + 1}`} draggable={false} />
+            <img src={item.src} alt={item.alt || `${t('Фото')} ${index + 1}`} draggable={false} />
           </button>
           <button type="button" className="preview-remove centered-close" disabled={disabled}
-            aria-label={`Убрать фото ${index + 1}`} onClick={() => onRemove(index)}><CloseIcon /></button>
+            aria-label={`${t('Убрать фото')} ${index + 1}`} onClick={() => onRemove(index)}><CloseIcon /></button>
         </div>
       ))}
       {drag && createPortal(

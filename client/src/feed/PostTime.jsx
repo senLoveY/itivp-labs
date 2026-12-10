@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { formatPostTime } from './formatPostTime';
 
@@ -13,10 +14,11 @@ export function PostClockProvider({ children }) {
 }
 
 export default function PostTime({ value, pending }) {
+  const { t, language } = usePreferences();
   const now = useContext(PostClock);
-  if (pending) return <span className="post-time" role="status">отправляется…</span>;
+  if (pending) return <span className="post-time" role="status">{t('отправляется…')}</span>;
   if (now === null) return null;
-  const time = formatPostTime(value, now);
+  const time = formatPostTime(value, now, language);
   return time && (
     <time className="post-time" dateTime={time.dateTime} title={time.exact} aria-label={time.exact}>
       {time.label}

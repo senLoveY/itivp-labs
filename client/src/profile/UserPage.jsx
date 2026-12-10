@@ -1,9 +1,11 @@
+import { usePreferences } from '../preferences/context';
 import { useEffect, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
 import { fetchPublicProfileAPI } from '../api';
 import TweetList from '../feed/TweetList';
 
 function UserPage({ email, search, onSearchChange, onBack, onAuthorClick, onOpenPost }) {
+  const { t } = usePreferences();
   const [profile, setProfile] = useState(null);
 
   useEffect(() => {
@@ -16,12 +18,12 @@ function UserPage({ email, search, onSearchChange, onBack, onAuthorClick, onOpen
 
   const header = (
     <div className="profile">
-      <button onClick={onBack}>← Назад</button>
+      <button onClick={onBack}>{t('← Назад')}</button>
       <div className="profile-info">
         <UserAvatar email={email} className="avatar-big" />
         <div>
           <h2 className="profile-name">{email}</h2>
-          <p className="profile-status">{profile?.email === email && profile.status ? profile.status : 'Посты пользователя'}</p>
+          <p className="profile-status">{profile?.email === email && profile.status ? profile.status : t('Посты пользователя')}</p>
         </div>
       </div>
     </div>

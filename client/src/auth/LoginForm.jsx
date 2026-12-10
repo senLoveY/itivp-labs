@@ -1,8 +1,10 @@
+import { usePreferences } from '../preferences/context';
 import { useState } from 'react';
 import { loginAPI, registerAPI } from '../api';
 import { clearCache } from '../cache';
 
 function LoginForm({ onLogin }) {
+  const { t } = usePreferences();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -25,7 +27,7 @@ function LoginForm({ onLogin }) {
       clearCache();
       onLogin(res.data.token);
     } catch (err) {
-      setError(err.response?.data?.error || 'Сервер недоступен');
+      setError(err.response?.data?.error || t('Сервер недоступен'));
     } finally {
       setLoading(false);
     }
@@ -33,7 +35,7 @@ function LoginForm({ onLogin }) {
 
   return (
     <div className="login">
-      <h1>{isRegister ? 'Регистрация' : 'Вход'}</h1>
+      <h1>{isRegister ? t('Регистрация') : t('Вход')}</h1>
 
       <form onSubmit={handleSubmit} className="form login-form">
         <input
@@ -47,16 +49,16 @@ function LoginForm({ onLogin }) {
             type={showPassword ? 'text' : 'password'}
             name="password"
             autoComplete={isRegister ? 'new-password' : 'current-password'}
-            aria-label="Пароль"
-            placeholder="Пароль"
+            aria-label={t('Пароль')}
+            placeholder={t('Пароль')}
             value={password}
             onChange={e => setPassword(e.target.value)}
           />
           <button
             type="button"
             onClick={() => setShowPassword(visible => !visible)}
-            aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
-            title={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+            aria-label={showPassword ? t('Скрыть пароль') : t('Показать пароль')}
+            title={showPassword ? t('Скрыть пароль') : t('Показать пароль')}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -72,14 +74,14 @@ function LoginForm({ onLogin }) {
           </button>
         </div>
         <button type="submit" className="btn-main" disabled={loading || !email || !password}>
-          {loading ? 'Подождите...' : isRegister ? 'Зарегистрироваться' : 'Войти'}
+          {loading ? t('Подождите...') : isRegister ? t('Зарегистрироваться') : t('Войти')}
         </button>
       </form>
 
       {error && <p className="error">{error}</p>}
 
       <p className="hint">
-        {isRegister ? 'Уже есть аккаунт? ' : 'Нет аккаунта? '}
+        {isRegister ? t('Уже есть аккаунт?') + ' ' : t('Нет аккаунта?') + ' '}
         <a
           href="#"
           onClick={e => {
@@ -89,7 +91,7 @@ function LoginForm({ onLogin }) {
             setError('');
           }}
         >
-          {isRegister ? 'Войти' : 'Зарегистрироваться'}
+          {isRegister ? t('Войти') : t('Зарегистрироваться')}
         </a>
       </p>
     </div>

@@ -1,9 +1,11 @@
-import { useState, useEffect } from 'react';
+import { usePreferences } from '../preferences/context';
+import { useState, useEffect, useCallback } from 'react';
 import { fetchUsersAPI } from '../api';
 import UsersTab from './UsersTab';
 import LogsTab from './LogsTab';
 
 function AdminPanel() {
+  const { t } = usePreferences();
   const [tab, setTab] = useState('users');
   const [notice, setNotice] = useState('');
 
@@ -12,7 +14,7 @@ function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  function loadUsers() {
+  const loadUsers = useCallback(() => {
     fetchUsersAPI()
       .then(res => {
         setUsers(res.data.users);
@@ -20,15 +22,15 @@ function AdminPanel() {
         setLoading(false);
       })
       .catch(err => {
-        setError('Не удалось загрузить пользователей: ' + (err.response?.data?.error || 'сервер недоступен'));
+        setError(err.response?.data?.error || 'сервер недоступен');
         setLoading(false);
       });
-  }
+  }, []);
 
   // загрузка один раз при открытии админки
   useEffect(() => {
     loadUsers();
-  }, []);
+  }, [loadUsers]);
 
   useEffect(() => {
     if (!notice) return;
@@ -40,10 +42,10 @@ function AdminPanel() {
     <div className="feed admin">
       <div className="admin-tabs">
         <button className={tab === 'users' ? 'btn-main' : ''} onClick={() => setTab('users')}>
-          Пользователи ({users.length})
+          {t('Пользователи (')}{users.length})
         </button>
         <button className={tab === 'logs' ? 'btn-main' : ''} onClick={() => setTab('logs')}>
-          Журнал входов
+          {t('Журнал входов')}
         </button>
       </div>
 

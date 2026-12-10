@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useEffect, useRef, useState } from 'react';
 import { likeTweetAPI, updateTweetAPI, deleteTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
 import { clearCache } from '../cache';
@@ -9,6 +10,7 @@ function errorText(err) {
 }
 
 function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
+  const { t } = usePreferences();
   const user = getCurrentUser();
   const [tweet, setTweet] = useState(initial);
   const [commentsCount, setCommentsCount] = useState(0);
@@ -68,7 +70,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       setTweet(prev => ({ ...prev, liked: res.data.liked, likesCount: res.data.likesCount }));
     } catch (err) {
       setTweet(old);
-      setNotice('Не удалось поставить лайк: ' + errorText(err));
+      setNotice(t('Не удалось поставить лайк:') + ' ' + t(errorText(err)));
     } finally {
       liking.current = false;
     }
@@ -84,7 +86,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       setTweet(prev => ({ ...res.data, liked: prev.liked }));
     } catch (err) {
       setTweet(old);
-      throw new Error('Не удалось сохранить публикацию: ' + errorText(err), { cause: err });
+      throw new Error(t('Не удалось сохранить публикацию:') + ' ' + t(errorText(err)), { cause: err });
     }
   }
 
@@ -94,15 +96,15 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       clearCache();
       onBack();
     } catch (err) {
-      setNotice('Не удалось удалить твит: ' + errorText(err));
+      setNotice(t('Не удалось удалить твит:') + ' ' + t(errorText(err)));
     }
   }
 
   return (
     <div className="feed">
       <div className="post-head">
-        <button onClick={onBack}>← Назад</button>
-        <b>Пост</b>
+        <button onClick={onBack}>{t('← Назад')}</button>
+        <b>{t('Пост')}</b>
       </div>
 
       {notice && <p className="error message">{notice}</p>}
