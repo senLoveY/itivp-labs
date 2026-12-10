@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useHref } from 'react-router-dom';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useContext, useRef, useState } from 'react';
@@ -7,13 +7,15 @@ import CloseIcon from '../components/CloseIcon';
 import EditPostDialog from './EditPostDialog';
 import PostTime from './PostTime';
 import CommentSection from './CommentSection';
-import { HeartIcon, CommentIcon } from '../components/Icons';
+import { HeartIcon, CommentIcon, LinkIcon } from '../components/Icons';
 import { tweetImageURL } from '../api';
 import { OnlineContext } from '../online';
 
 function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTagClick, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
+  const postHref = useHref('/tweets/' + tweet.id);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const online = useContext(OnlineContext);
@@ -24,6 +26,16 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
   const images = Array.isArray(tweet.image) ? tweet.image : tweet.image ? [tweet.image] : [];
 
   const visibleImage = Math.min(selectedImage, images.length - 1);
+
+  async function copyPostLink() {
+    const url = new URL(postHref, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+    } catch {
+      window.prompt(t('Ссылка на публикацию'), url);
+    }
+  }
 
   function stepImage(direction) {
     setSelectedImage(index => (index + direction + images.length) % images.length);
@@ -158,6 +170,11 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
             <CommentIcon />
             {commentsCount > 0 && commentsCount}
           </button>
+          <button type="button" className="copy-link-btn" disabled={tweet.pending}
+            title={t('Скопировать ссылку')} aria-label={t('Скопировать ссылку')} onClick={copyPostLink}>
+            <LinkIcon aria-hidden="true" />
+          </button>
+          {linkCopied && <span className="hint" role="status">{t('Ссылка скопирована')}</span>}
           {canChange && (
             <>
               <button onClick={() => setEditing(true)} disabled={tweet.pending}>{t('Изменить')}</button>

@@ -1,4 +1,7 @@
 export const english = {
+  'Скопировать ссылку': 'Copy link',
+  'Ссылка скопирована': 'Link copied',
+  'Ссылка на публикацию': 'Post link',
   'Ник': 'Username',
   'Пользователь не найден': 'User not found',
   'Ник должен содержать от 3 до 24 латинских букв, цифр или знаков подчёркивания.': 'Use 3 to 24 Latin letters, digits or underscores for your username.',

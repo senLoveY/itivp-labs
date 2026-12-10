@@ -680,6 +680,11 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.copy-link-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
 /* при наведении меняется цвет иконки, а не фон всей кнопки */
 .like-btn:hover,
 .comments-btn:hover {

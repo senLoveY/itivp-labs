@@ -7,3 +7,4 @@ export { default as UserIcon } from '../assets/icons/user.svg?react';
 export { default as ChartIcon } from '../assets/icons/chart.svg?react';
 export { default as ShieldIcon } from '../assets/icons/shield.svg?react';
 export { default as LogoutIcon } from '../assets/icons/logout.svg?react';
+export { default as LinkIcon } from '../assets/icons/link.svg?react';
