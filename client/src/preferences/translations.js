@@ -1,4 +1,11 @@
 export const english = {
+  'Настройки': 'Settings',
+  'Скрытые аккаунты': 'Hidden accounts',
+  'Скрытых аккаунтов пока нет.': 'There are no hidden accounts.',
+  'Скрыть публикации': 'Hide posts',
+  'Показывать публикации': 'Show posts',
+  'Не удалось загрузить скрытые аккаунты.': 'Could not load hidden accounts.',
+  'Не удалось изменить видимость публикаций.': 'Could not change post visibility.',
   'Жалобы': 'Reports',
   'На рассмотрении': 'Pending',
   'История решений': 'Decision history',

@@ -18,6 +18,7 @@ function TweetList({
   username = '',
   enabled = true,
   following = false,
+  mutedIds,
   embedded = false,
   title = '',
   header = null,
@@ -50,8 +51,9 @@ function TweetList({
   const liking = useRef(new Set());
 
   const loadTweets = useCallback((searchText, signal) => {
-    const cacheKey = `${following ? userId : 'all'}|${author}|${sort}|${searchText}`;
-    const cached = getCache(cacheKey);
+    const hiddenKey = mutedIds ? [...mutedIds].sort((a, b) => a - b).join(',') : '';
+    const cacheKey = `${userId}|${following}|${author}|${sort}|${searchText}|${hiddenKey}`;
+    const cached = mutedIds === null ? null : getCache(cacheKey);
     if (cached) {
       setTweets(cached);
       setHasMore(cached.length === PAGE_SIZE);
@@ -61,7 +63,7 @@ function TweetList({
 
     fetchTweetsAPI({ search: searchText, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: 0 }, signal)
       .then(res => {
-        setCache(cacheKey, res.data);
+        if (mutedIds !== null) setCache(cacheKey, res.data);
         setTweets(res.data);
         setHasMore(res.data.length === PAGE_SIZE);
         setLoading(false);
@@ -71,7 +73,7 @@ function TweetList({
         setError(err.response?.data?.error || 'Не удалось загрузить твиты. Сервер недоступен.');
         setLoading(false);
       });
-  }, [author, sort, following, userId]);
+  }, [author, sort, following, userId, mutedIds]);
 
   function loadMore() {
     if (loading || loadingMore || pinning || !hasMore) return;
@@ -148,7 +150,7 @@ function TweetList({
   useEffect(() => {
     function onNew(tweet) {
       clearCache();
-      if (tweet.authorId === userId || following || author || search) return;
+      if (tweet.authorId === userId || following || author || search || mutedIds === null || mutedIds?.has(tweet.authorId)) return;
       setFresh(prev => [{ ...tweet, liked: false }, ...prev]);
     }
 
@@ -185,7 +187,7 @@ function TweetList({
       socket.off('tweet:like', onLike);
       socket.off('comment:count', onCommentsCount);
     };
-  }, [author, search, following, userId]);
+  }, [author, search, following, userId, mutedIds]);
 
   function showFresh() {
     setTweets(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);

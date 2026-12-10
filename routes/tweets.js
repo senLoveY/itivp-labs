@@ -1,6 +1,6 @@
 const express = require('express');
 const { Op } = require('sequelize');
-const { Tweet, Like, User, Follow, sequelize } = require('../models');
+const { Tweet, Like, User, Follow, Mute, sequelize } = require('../models');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
@@ -262,6 +262,24 @@ router.get('/', (req, res, next) => {
             if (!author) whereClause.author = { [Op.in]: subscribed };
         }
 
+        const user = req.user ?? getUserFromToken(req);
+        if (user && !author) {
+            const mutes = await Mute.findAll({
+                where: { userId: user.id },
+                attributes: ['mutedUserId'],
+                include: [{ model: User, as: 'account', attributes: ['email'], required: true }]
+            });
+            if (mutes.length) {
+                const hidden = mutes.map(entry => entry.account.email);
+                whereClause = {
+                    [Op.and]: [
+                        whereClause,
+                        { [Op.or]: [{ author: { [Op.notIn]: hidden } }, { author: null }] }
+                    ]
+                };
+            }
+        }
+
         const orders = {
             new: [['createdAt', 'DESC'], ['id', 'DESC']],
             old: [['createdAt', 'ASC'], ['id', 'ASC']],
@@ -280,7 +298,6 @@ router.get('/', (req, res, next) => {
         });
 
         let likedIds = [];
-        const user = req.user ?? getUserFromToken(req);
         if (user) {
             const likes = await Like.findAll({
                 where: { userId: user.id, tweetId: tweets.map(t => t.id) }

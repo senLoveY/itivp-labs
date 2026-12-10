@@ -1,6 +1,6 @@
 import { usePreferences } from '../preferences/context';
 import { NavLink } from 'react-router-dom';
-import { ChartIcon, CompassIcon, LogoutIcon, ShieldIcon, UserIcon } from './Icons';
+import { ChartIcon, CompassIcon, LogoutIcon, SettingsIcon, ShieldIcon, UserIcon } from './Icons';
 import UserAvatar from './UserAvatar';
 import PreferencesControls from '../preferences/PreferencesControls';
 import NotificationBell from './NotificationBell';
@@ -37,6 +37,10 @@ function Sidebar({ username, avatarVersion, isAdmin, onlineCount, onLogout, onTo
       </nav>
 
       <div className="side-bottom">
+        <NavLink to="/settings" className={({ isActive }) => isActive ? 'side-link active' : 'side-link'} title={t('Настройки')}>
+          <SettingsIcon />
+          <span className="side-label">{t('Настройки')}</span>
+        </NavLink>
         <PreferencesControls />
         <div className="side-online hint" title={t('Пользователей в сети')}>
           <span className="online-dot-inline" />

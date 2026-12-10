@@ -96,3 +96,7 @@ export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar
 export const submitReportAPI = data => api.post('/reports', data);
 export const fetchReportsAPI = (status, page, signal) => api.get('/admin/reports', { params: { status, page }, signal });
 export const resolveReportAPI = (id, action) => api.patch('/admin/reports/' + id, { action });
+
+export const fetchMutedUsersAPI = signal => api.get('/profile/muted', { signal });
+export const muteUserAPI = id => api.put('/profile/muted/' + id);
+export const unmuteUserAPI = id => api.delete('/profile/muted/' + id);

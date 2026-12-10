@@ -1,6 +1,6 @@
 const express = require('express');
 const { createHmac } = require('node:crypto');
-const { Tweet, User, Follow, sequelize } = require('../models');
+const { Tweet, User, Follow, Mute, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 
@@ -130,14 +130,15 @@ router.get('/users/profile', async (req, res, next) => {
         if (!account) return res.sendStatus(404);
 
         const viewer = getUserFromToken(req);
-        const [followersCount, followingCount, subscription] = await Promise.all([
+        const [followersCount, followingCount, subscription, muted] = await Promise.all([
             Follow.count({ where: { followingId: account.id } }),
             Follow.count({ where: { followerId: account.id } }),
-            viewer ? Follow.findOne({ where: { followerId: viewer.id, followingId: account.id } }) : null
+            viewer ? Follow.findOne({ where: { followerId: viewer.id, followingId: account.id } }) : null,
+            viewer ? Mute.findOne({ where: { userId: viewer.id, mutedUserId: account.id } }) : null
         ]);
 
         res.json({
-            ...publicProfile(account), id: account.id, followersCount, followingCount, isFollowing: Boolean(subscription)
+            ...publicProfile(account), id: account.id, followersCount, followingCount, isFollowing: Boolean(subscription), isMuted: Boolean(muted)
         });
     } catch (error) {
         next(error);

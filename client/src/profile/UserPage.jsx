@@ -2,7 +2,7 @@ import displayUsername from './displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
-import { fetchPublicProfileAPI, followUserAPI, getCurrentUser, unfollowUserAPI } from '../api';
+import { fetchPublicProfileAPI, followUserAPI, getCurrentUser, muteUserAPI, unfollowUserAPI, unmuteUserAPI } from '../api';
 import { clearCache } from '../cache';
 import TweetList from '../feed/TweetList';
 
@@ -12,6 +12,8 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
   const [error, setError] = useState('');
   const [followError, setFollowError] = useState('');
   const [savingFollow, setSavingFollow] = useState(false);
+  const [savingMute, setSavingMute] = useState(false);
+  const [muteError, setMuteError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,6 +42,21 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
     }
   }
 
+  async function toggleMute() {
+    setSavingMute(true);
+    setMuteError('');
+    try {
+      const change = profile.isMuted ? unmuteUserAPI : muteUserAPI;
+      const { data } = await change(profile.id);
+      setProfile(previous => ({ ...previous, isMuted: data.isMuted }));
+      clearCache();
+    } catch {
+      setMuteError('Не удалось изменить видимость публикаций.');
+    } finally {
+      setSavingMute(false);
+    }
+  }
+
   const header = (
     <div className="profile">
       <button onClick={onBack}>{t('← Назад')}</button>
@@ -59,7 +76,13 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
               {t(profile.isFollowing ? 'Отписаться' : 'Подписаться')}
             </button>
           )}
+          {profile.id !== getCurrentUser()?.id && (
+            <button type="button" className="btn-outline" onClick={toggleMute} disabled={savingMute}>
+              {t(profile.isMuted ? 'Показывать публикации' : 'Скрыть публикации')}
+            </button>
+          )}
           {followError && <p className="error" role="alert">{t(followError)}</p>}
+          {muteError && <p className="error" role="alert">{t(muteError)}</p>}
         </div>
       )}
     </div>

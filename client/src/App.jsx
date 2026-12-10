@@ -7,6 +7,7 @@ import LoginForm from './auth/LoginForm';
 import { PostClockProvider } from './feed/PostTime';
 import TweetList from './feed/TweetList';
 import FeedPage from './feed/FeedPage';
+import SettingsPage from './settings/SettingsPage';
 import AdminPanel from './admin/AdminPanel';
 import StatsPage from './stats/StatsPage';
 import MyProfilePage from './profile/MyProfilePage';
@@ -224,6 +225,7 @@ function Workspace({ user, token, setToken }) {
               } />
               <Route path="users/:username" element={<UserRoute onBack={() => navigate('/tweets')} {...listProps} />} />
               <Route path="stats" element={<StatsPage />} />
+              <Route path="settings" element={<SettingsPage />} />
               <Route element={<PrivateRoute user={user} admin />}>
                 <Route path="admin" element={<AdminPanel />} />
               </Route>

@@ -10,3 +10,4 @@ export { default as LogoutIcon } from '../assets/icons/logout.svg?react';
 export { default as LinkIcon } from '../assets/icons/link.svg?react';
 export { default as PinIcon } from '../assets/icons/pin.svg?react';
 export { default as FlagIcon } from '../assets/icons/flag.svg?react';
+export { default as SettingsIcon } from '../assets/icons/settings.svg?react';

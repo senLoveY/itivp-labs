@@ -12,6 +12,7 @@ const tweetRoutes = require('./routes/tweets');
 const adminRoutes = require('./routes/admin');
 const userRoutes = require('./routes/users');
 const followRoutes = require('./routes/follows');
+const muteRoutes = require('./routes/mutes');
 const reportRoutes = require('./routes/reports');
 const commentRoutes = require('./routes/comments');
 const notificationRoutes = require('./routes/notifications');
@@ -35,7 +36,7 @@ app.use('/comments', commentRoutes);
 app.use('/notifications', notificationRoutes);
 app.use('/', reportRoutes);
 app.use('/admin', verifyToken, isAdmin, adminRoutes);
-app.use('/', userRoutes, followRoutes);
+app.use('/', userRoutes, followRoutes, muteRoutes);
 
 app.use((req, res, next) => {
     res.status(404).json({ error: "Route not found" });
