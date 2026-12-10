@@ -27,7 +27,10 @@ api.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
     const message = error.response?.data?.error;
-    if (error.config?.headers?.Authorization && (status === 401 || message === 'Invalid or expired token.')) {
+    const token = localStorage.getItem('token');
+    const authorization = error.config?.headers?.Authorization;
+    if (token && authorization === `Bearer ${token}` &&
+        (message === 'Invalid or expired token.' || (status === 401 && !error.config.url.startsWith('/auth/')))) {
       handleTokenExpired();
     }
     return Promise.reject(error);
@@ -37,13 +40,20 @@ api.interceptors.response.use(
 export function getCurrentUser() {
   const token = localStorage.getItem('token');
   if (!token) return null;
-  return JSON.parse(atob(token.split('.')[1]));
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const user = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload), char => char.charCodeAt(0))));
+    return Number.isInteger(user?.id) && user.exp > Date.now() / 1000 ? user : null;
+  } catch {
+    return null;
+  }
 }
 
 export const loginAPI = (email, password) => api.post('/auth/login', { email, password });
 export const registerAPI = (email, password) => api.post('/auth/register', { email, password });
 
 export const fetchTweetsAPI = (params, signal) => api.get('/tweets', { params, signal });
+export const fetchTweetAPI = (id, signal) => api.get('/tweets/' + id, { signal });
 export const tweetImageURL = (id, index, key) => api.getUri({ url: `/tweets/${id}/image`, params: { index, key } });
 export const createTweetAPI = (data) => api.post('/tweets', data);
 export const updateTweetAPI = (id, data) => api.put(`/tweets/${id}`, data);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import SearchBar from './components/SearchBar';
 import LoginForm from './auth/LoginForm';
@@ -8,7 +9,8 @@ import AdminPanel from './admin/AdminPanel';
 import StatsPage from './stats/StatsPage';
 import MyProfilePage from './profile/MyProfilePage';
 import UserPage from './profile/UserPage';
-import PostPage from './post/PostPage';
+import PostRoute from './routing/PostRoute';
+import PrivateRoute from './routing/PrivateRoute';
 import Toasts from './components/Toasts';
 import { getCurrentUser, setOnTokenExpired, tokenExpired } from './api';
 import { clearCache } from './cache';
@@ -16,13 +18,17 @@ import { socket, connectSocket, disconnectSocket } from './socket';
 import { OnlineContext } from './online';
 import './App.css';
 
+function UserRoute(props) {
+  const { email } = useParams();
+  return <UserPage key={email} email={email} {...props} />;
+}
+
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
-  const [page, setPage] = useState('feed');
+  const [token, setToken] = useState(() => getCurrentUser() ? localStorage.getItem('token') : null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { pathname } = location;
   const [avatarVersion, setAvatarVersion] = useState(0);
-  const [profileEmail, setProfileEmail] = useState('');
-  const [post, setPost] = useState(null);
-  const [backPage, setBackPage] = useState('feed');
   const [search, setSearch] = useState('');
   const [online, setOnline] = useState(new Set());
   const [toasts, setToasts] = useState([]);
@@ -38,21 +44,25 @@ function App() {
     localStorage.removeItem('token');
     localStorage.removeItem('email');
     clearCache();
-    setPage('feed');
     setSearch('');
     setToken(null);
   }
 
   function changeSearch(value) {
     setSearch(value);
-    if (!['feed', 'profile', 'user'].includes(page)) {
-      setPage('feed');
+    if (!['/tweets', '/profile'].includes(pathname) && !pathname.startsWith('/users/')) {
+      navigate('/tweets');
     }
   }
 
   useEffect(() => {
     setOnTokenExpired(logout);
+    return () => setOnTokenExpired(() => {});
   });
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   useEffect(() => {
     if (!token) return;
@@ -121,96 +131,76 @@ function App() {
   }, [token, showToast]);
 
   function openPost(tweet) {
-    setPost(tweet);
-    setBackPage(page);
-    setPage('post');
-    window.scrollTo(0, 0);
+    navigate('/tweets/' + tweet.id, { state: { fromFeed: true } });
   }
-
-  const closePost = useCallback(() => setPage(backPage), [backPage]);
 
   function openProfile(email) {
-    if (email === localStorage.getItem('email')) {
-      setPage('profile');
-    } else {
-      setProfileEmail(email);
-      setPage('user');
-    }
-    window.scrollTo(0, 0);
+    navigate(email === user?.email ? '/profile' : '/users/' + encodeURIComponent(email));
   }
 
-  if (!token) {
-    return <LoginForm onLogin={setToken} />;
+  function handleLogin(newToken) {
+    setToken(newToken);
+    const from = location.state?.from;
+    navigate(from ? from.pathname + from.search + from.hash : '/tweets', { replace: true });
   }
 
-  const isAdmin = getCurrentUser()?.role === 'admin';
+  const user = token ? getCurrentUser() : null;
+  const isAdmin = user?.role === 'admin';
+  const listProps = {
+    search,
+    onSearchChange: changeSearch,
+    onAuthorClick: openProfile,
+    onOpenPost: openPost
+  };
 
   return (
     <OnlineContext.Provider value={online}>
       <PostClockProvider>
-        <div className="layout">
-          <Sidebar
-            email={localStorage.getItem('email')}
-            avatarVersion={avatarVersion}
-            isAdmin={isAdmin}
-            page={page}
-            onlineCount={online.size}
-            onChangePage={setPage}
-            onLogout={logout}
-            onToast={showToast}
-          />
-
-          <main className={['stats', 'admin'].includes(page) ? 'main wide' : 'main'}>
-            <SearchBar value={search} onChange={changeSearch} />
-            {page === 'feed' && (
-              <TweetList
-                key="feed"
-                search={search}
-                onSearchChange={changeSearch}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
-              />
-            )}
-            {page === 'profile' && (
-              <TweetList
-                key="profile"
-                author={localStorage.getItem('email')}
-                header={<MyProfilePage version={avatarVersion} onSaved={() => {
-                  setAvatarVersion(value => value + 1);
-                  showToast('Профиль сохранён');
-                }} />}
-                title="Публикации"
-                showForm={false}
-                showSort
-                search={search}
-                onSearchChange={changeSearch}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
-              />
-            )}
-            {page === 'user' && (
-              <UserPage
-                email={profileEmail}
-                search={search}
-                onSearchChange={changeSearch}
-                onBack={() => setPage('feed')}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
-              />
-            )}
-            {page === 'post' && post && (
-              <PostPage
-                key={post.id}
-                tweet={post}
-                onBack={closePost}
-                onTagClick={changeSearch}
-                onAuthorClick={openProfile}
-              />
-            )}
-            {page === 'stats' && <StatsPage />}
-            {page === 'admin' && isAdmin && <AdminPanel />}
-          </main>
-        </div>
+        <Routes>
+          <Route path="/login" element={user ? <Navigate to="/tweets" replace /> : <LoginForm onLogin={handleLogin} />} />
+          <Route element={<PrivateRoute user={user} />}>
+            <Route element={
+              <div className="layout">
+                <Sidebar
+                  email={user?.email}
+                  avatarVersion={avatarVersion}
+                  isAdmin={isAdmin}
+                  onlineCount={online.size}
+                  onLogout={logout}
+                  onToast={showToast}
+                />
+                <main className={['/stats', '/admin'].includes(pathname) ? 'main wide' : 'main'}>
+                  <SearchBar value={search} onChange={changeSearch} />
+                  <Outlet />
+                </main>
+              </div>
+            }>
+              <Route index element={<Navigate to="/tweets" replace />} />
+              <Route path="tweets" element={<TweetList key="feed" {...listProps} />} />
+              <Route path="tweets/:id" element={<PostRoute onTagClick={changeSearch} onAuthorClick={openProfile} />} />
+              <Route path="profile" element={
+                <TweetList
+                  key="profile"
+                  author={user?.email}
+                  header={<MyProfilePage version={avatarVersion} onSaved={() => {
+                    setAvatarVersion(value => value + 1);
+                    showToast('Профиль сохранён');
+                  }} />}
+                  title="Публикации"
+                  showForm={false}
+                  showSort
+                  {...listProps}
+                />
+              } />
+              <Route path="users/:email" element={<UserRoute onBack={() => navigate('/tweets')} {...listProps} />} />
+              <Route path="stats" element={<StatsPage />} />
+              <Route element={<PrivateRoute user={user} admin />}>
+                <Route path="admin" element={<AdminPanel />} />
+              </Route>
+              <Route path="*" element={<p className="feed message">Страница не найдена. <Link to="/tweets">К ленте</Link></p>} />
+            </Route>
+          </Route>
+        </Routes>
 
         {connectionLost && <div className="connection-lost">Нет соединения с сервером, переподключение…</div>}
         <Toasts toasts={toasts} />

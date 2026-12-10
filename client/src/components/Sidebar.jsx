@@ -1,14 +1,15 @@
+import { NavLink } from 'react-router-dom';
 import { ChartIcon, CompassIcon, LogoutIcon, ShieldIcon, UserIcon } from './Icons';
 import UserAvatar from './UserAvatar';
 import NotificationBell from './NotificationBell';
 
-function Sidebar({ email, avatarVersion, isAdmin, page, onlineCount, onChangePage, onLogout, onToast }) {
+function Sidebar({ email, avatarVersion, isAdmin, onlineCount, onLogout, onToast }) {
   const pages = [
-    { id: 'feed', title: 'Лента', icon: <CompassIcon /> },
-    { id: 'profile', title: 'Профиль', icon: <UserIcon /> },
-    { id: 'stats', title: 'Статистика', icon: <ChartIcon /> }
+    { path: '/tweets', title: 'Лента', icon: <CompassIcon /> },
+    { path: '/profile', title: 'Профиль', icon: <UserIcon /> },
+    { path: '/stats', title: 'Статистика', icon: <ChartIcon /> }
   ];
-  if (isAdmin) pages.push({ id: 'admin', title: 'Админка', icon: <ShieldIcon /> });
+  if (isAdmin) pages.push({ path: '/admin', title: 'Админка', icon: <ShieldIcon /> });
 
   return (
     <aside className="sidebar">
@@ -19,15 +20,15 @@ function Sidebar({ email, avatarVersion, isAdmin, page, onlineCount, onChangePag
 
       <nav className="side-nav">
         {pages.map(p => (
-          <button
-            key={p.id}
-            className={page === p.id ? 'side-link active' : 'side-link'}
-            onClick={() => onChangePage(p.id)}
+          <NavLink
+            key={p.path}
+            to={p.path}
+            className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}
             title={p.title}
           >
             {p.icon}
             <span className="side-label">{p.title}</span>
-          </button>
+          </NavLink>
         ))}
         <NotificationBell onToast={onToast} />
       </nav>

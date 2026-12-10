@@ -277,7 +277,7 @@ router.get('/', async (req, res) => {
  *         description: Tweet ID
  *     responses:
  *       200:
- *         description: Tweet found
+ *         description: Tweet found, including liked for the current user when a valid token is provided
  *       404:
  *         description: Tweet not found
  *       500:
@@ -367,7 +367,9 @@ router.get('/:id', async (req, res) => {
             return res.status(404).json({ error: "Tweet not found" });
         }
         
-        res.status(200).json(tweet);
+        const user = getUserFromToken(req);
+        const liked = user && await Like.findOne({ where: { userId: user.id, tweetId: tweet.id }, attributes: ['id'] });
+        res.status(200).json({ ...tweet.toJSON(), liked: Boolean(liked) });
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while fetching tweet" });
