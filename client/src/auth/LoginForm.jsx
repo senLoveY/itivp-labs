@@ -21,7 +21,7 @@ function LoginForm({ onLogin }) {
       }
       const res = await loginAPI(email, password);
       localStorage.setItem('token', res.data.token);
-      localStorage.setItem('email', email);
+      localStorage.setItem('email', res.data.email);
       clearCache();
       onLogin(res.data.token);
     } catch (err) {
