@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import Sidebar from './components/Sidebar';
 import SearchBar from './components/SearchBar';
 import LoginForm from './auth/LoginForm';
+import { PostClockProvider } from './feed/PostTime';
 import TweetList from './feed/TweetList';
 import AdminPanel from './admin/AdminPanel';
 import StatsPage from './stats/StatsPage';
+import MyProfilePage from './profile/MyProfilePage';
 import UserPage from './profile/UserPage';
 import PostPage from './post/PostPage';
 import Toasts from './components/Toasts';
@@ -17,6 +19,7 @@ import './App.css';
 function App() {
   const [token, setToken] = useState(() => localStorage.getItem('token'));
   const [page, setPage] = useState('feed');
+  const [avatarVersion, setAvatarVersion] = useState(0);
   const [profileEmail, setProfileEmail] = useState('');
   const [post, setPost] = useState(null);
   const [backPage, setBackPage] = useState('feed');
@@ -42,7 +45,7 @@ function App() {
 
   function changeSearch(value) {
     setSearch(value);
-    if (!['feed', 'mine', 'user'].includes(page)) {
+    if (!['feed', 'profile', 'user'].includes(page)) {
       setPage('feed');
     }
   }
@@ -128,7 +131,7 @@ function App() {
 
   function openProfile(email) {
     if (email === localStorage.getItem('email')) {
-      setPage('mine');
+      setPage('profile');
     } else {
       setProfileEmail(email);
       setPage('user');
@@ -144,66 +147,74 @@ function App() {
 
   return (
     <OnlineContext.Provider value={online}>
-      <div className="layout">
-        <Sidebar
-          email={localStorage.getItem('email')}
-          isAdmin={isAdmin}
-          page={page}
-          onlineCount={online.size}
-          onChangePage={setPage}
-          onLogout={logout}
-          onToast={showToast}
-        />
+      <PostClockProvider>
+        <div className="layout">
+          <Sidebar
+            email={localStorage.getItem('email')}
+            avatarVersion={avatarVersion}
+            isAdmin={isAdmin}
+            page={page}
+            onlineCount={online.size}
+            onChangePage={setPage}
+            onLogout={logout}
+            onToast={showToast}
+          />
 
-        <main className={['stats', 'admin'].includes(page) ? 'main wide' : 'main'}>
-          <SearchBar value={search} onChange={changeSearch} />
-          {page === 'feed' && (
-            <TweetList
-              key="feed"
-              search={search}
-              onSearchChange={changeSearch}
-              onAuthorClick={openProfile}
-              onOpenPost={openPost}
-            />
-          )}
-          {page === 'mine' && (
-            <TweetList
-              key="mine"
-              author={localStorage.getItem('email')}
-              title="Мои посты"
-              showSort
-              search={search}
-              onSearchChange={changeSearch}
-              onAuthorClick={openProfile}
-              onOpenPost={openPost}
-            />
-          )}
-          {page === 'user' && (
-            <UserPage
-              email={profileEmail}
-              search={search}
-              onSearchChange={changeSearch}
-              onBack={() => setPage('feed')}
-              onAuthorClick={openProfile}
-              onOpenPost={openPost}
-            />
-          )}
-          {page === 'post' && post && (
-            <PostPage
-              key={post.id}
-              tweet={post}
-              onBack={closePost}
-              onTagClick={changeSearch}
-              onAuthorClick={openProfile}
-            />
-          )}
-          {page === 'stats' && <StatsPage />}
-          {page === 'admin' && isAdmin && <AdminPanel />}
-        </main>
-      </div>
+          <main className={['stats', 'admin'].includes(page) ? 'main wide' : 'main'}>
+            <SearchBar value={search} onChange={changeSearch} />
+            {page === 'feed' && (
+              <TweetList
+                key="feed"
+                search={search}
+                onSearchChange={changeSearch}
+                onAuthorClick={openProfile}
+                onOpenPost={openPost}
+              />
+            )}
+            {page === 'profile' && (
+              <TweetList
+                key="profile"
+                author={localStorage.getItem('email')}
+                header={<MyProfilePage version={avatarVersion} onSaved={() => {
+                  setAvatarVersion(value => value + 1);
+                  showToast('Профиль сохранён');
+                }} />}
+                title="Публикации"
+                showForm={false}
+                showSort
+                search={search}
+                onSearchChange={changeSearch}
+                onAuthorClick={openProfile}
+                onOpenPost={openPost}
+              />
+            )}
+            {page === 'user' && (
+              <UserPage
+                email={profileEmail}
+                search={search}
+                onSearchChange={changeSearch}
+                onBack={() => setPage('feed')}
+                onAuthorClick={openProfile}
+                onOpenPost={openPost}
+              />
+            )}
+            {page === 'post' && post && (
+              <PostPage
+                key={post.id}
+                tweet={post}
+                onBack={closePost}
+                onTagClick={changeSearch}
+                onAuthorClick={openProfile}
+              />
+            )}
+            {page === 'stats' && <StatsPage />}
+            {page === 'admin' && isAdmin && <AdminPanel />}
+          </main>
+        </div>
 
-      {connectionLost && <div className="connection-lost">Нет соединения с сервером, переподключение…</div>}
-      <Toasts toasts={toasts} />
+        {connectionLost && <div className="connection-lost">Нет соединения с сервером, переподключение…</div>}
+        <Toasts toasts={toasts} />
+      </PostClockProvider>
     </OnlineContext.Provider>
   );
 }

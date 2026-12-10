@@ -44,6 +44,7 @@ export const loginAPI = (email, password) => api.post('/auth/login', { email, pa
 export const registerAPI = (email, password) => api.post('/auth/register', { email, password });
 
 export const fetchTweetsAPI = (params, signal) => api.get('/tweets', { params, signal });
+export const tweetImageURL = (id, index, key) => api.getUri({ url: `/tweets/${id}/image`, params: { index, key } });
 export const createTweetAPI = (data) => api.post('/tweets', data);
 export const updateTweetAPI = (id, data) => api.put(`/tweets/${id}`, data);
 export const deleteTweetAPI = (id) => api.delete(`/tweets/${id}`);
@@ -71,3 +72,8 @@ export const deleteReplyAPI = (id, replyId) => api.delete(`/comments/${id}/repli
 
 export const fetchNotificationsAPI = () => api.get('/notifications');
 export const readNotificationsAPI = () => api.patch('/notifications/read');
+
+export const fetchMyProfileAPI = signal => api.get('/profile', { signal });
+export const fetchPublicProfileAPI = (email, signal) => api.get('/users/profile', { params: { email }, signal });
+export const saveProfileAPI = data => api.patch('/profile', data);
+export const avatarURL = (email, version) => api.getUri({ url: '/users/avatar', params: { email, v: version } });

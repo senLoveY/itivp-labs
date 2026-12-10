@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, likeTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
 import { getCache, setCache, clearCache } from '../cache';
 import Loader from '../components/Loader';
@@ -40,7 +40,7 @@ function TweetList({
   const requestedCounts = useRef(new Set());
   const liking = useRef(new Set());
 
-  function loadTweets(searchText, signal) {
+  const loadTweets = useCallback((searchText, signal) => {
     const cacheKey = `${author}|${sort}|${searchText}`;
     const cached = getCache(cacheKey);
     if (cached) {
@@ -62,7 +62,7 @@ function TweetList({
         setError(err.response?.data?.error || 'Не удалось загрузить твиты. Сервер недоступен.');
         setLoading(false);
       });
-  }
+  }, [author, sort]);
 
   function loadMore() {
     if (loading || loadingMore || !hasMore) return;
@@ -110,7 +110,7 @@ function TweetList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [search, sort]);
+  }, [search, loadTweets]);
 
   useEffect(() => {
     if (!notice) return;
@@ -183,7 +183,7 @@ function TweetList({
     window.scrollTo(0, 0);
   }
 
-  async function addTweet(content, hashtags) {
+  async function addTweet(content, hashtags, imageFiles) {
     const data = { content, hashtags };
     const tempId = makeTempId();
     const tempTweet = {
@@ -200,7 +200,14 @@ function TweetList({
     setSending(true);
 
     try {
-      const res = await createTweetAPI(data);
+      let payload = data;
+      if (imageFiles.length) {
+        payload = new FormData();
+        payload.append('content', content);
+        payload.append('hashtags', JSON.stringify(hashtags));
+        imageFiles.forEach(file => payload.append('image', file));
+      }
+      const res = await createTweetAPI(payload);
       clearCache();
       setTweets(prev => prev.map(t => (t.id === tempId ? { ...res.data, liked: false } : t)));
       return true;
@@ -257,18 +264,18 @@ function TweetList({
     return tweet.author === user?.email || user?.role === 'admin';
   }
 
-  async function saveEdit(id, newContent) {
+  async function saveEdit(id, newContent, hashtags, images) {
     const old = tweets.find(t => t.id === id);
 
-    setTweets(prev => prev.map(t => (t.id === id ? { ...t, content: newContent } : t)));
+    setTweets(prev => prev.map(t => (t.id === id ? { ...t, content: newContent, hashtags, image: images ?? t.image } : t)));
 
     try {
-      const res = await updateTweetAPI(id, { content: newContent, hashtags: old.hashtags });
+      const res = await updateTweetAPI(id, { content: newContent, hashtags, imageKeys: images?.map(image => image.key) });
       clearCache();
       setTweets(prev => prev.map(t => (t.id === id ? { ...res.data, liked: t.liked } : t)));
     } catch (err) {
       setTweets(prev => prev.map(t => (t.id === id ? old : t)));
-      setNotice('Не удалось изменить твит: ' + errorText(err));
+      throw new Error('Не удалось сохранить публикацию: ' + errorText(err), { cause: err });
     }
   }
 
