@@ -1,4 +1,7 @@
 export const english = {
+  'Мои жалобы': 'My reports',
+  'Вы ещё не отправляли жалобы.': 'You have not submitted any reports yet.',
+  'Обновить': 'Refresh',
   'Настройки': 'Settings',
   'Скрытые аккаунты': 'Hidden accounts',
   'Скрытых аккаунтов пока нет.': 'There are no hidden accounts.',

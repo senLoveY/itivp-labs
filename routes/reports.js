@@ -99,6 +99,43 @@ router.post('/reports', verifyToken, isNotBanned, async (req, res, next) => {
 
 /**
  * @swagger
+ * /reports/me:
+ *   get:
+ *     summary: List reports filed by the current user
+ *     tags: [Reports]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *     responses:
+ *       200:
+ *         description: Paginated personal report statuses and resolution dates
+ *       400:
+ *         description: Invalid page number
+ *       401:
+ *         description: Sign-in required
+ */
+router.get('/reports/me', verifyToken, async (req, res, next) => {
+    try {
+        const page = Number(req.query.page ?? 1);
+        if (!integerId(page)) return res.status(400).json({ error: 'Неверный номер страницы.' });
+        const { count, rows } = await Report.findAndCountAll({
+            where: { reporterId: req.user.id },
+            attributes: ['id', 'targetType', 'tweetId', 'reason', 'excerpt', 'status', 'createdAt', 'resolvedAt'],
+            order: [['createdAt', 'DESC'], ['id', 'DESC']],
+            limit: pageSize,
+            offset: (page - 1) * pageSize
+        });
+        res.set('Cache-Control', 'no-store').json({ reports: rows, pages: Math.max(1, Math.ceil(count / pageSize)) });
+    } catch (error) {
+        next(error);
+    }
+});
+
+/**
+ * @swagger
  * /admin/reports:
  *   get:
  *     summary: List pending or resolved reports

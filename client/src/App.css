@@ -1867,3 +1867,9 @@ a.author-link:hover,
   flex: 1;
   overflow-wrap: anywhere;
 }
+
+
+.my-reports-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}

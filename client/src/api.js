@@ -94,6 +94,7 @@ export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar
 
 
 export const submitReportAPI = data => api.post('/reports', data);
+export const fetchMyReportsAPI = (page, signal) => api.get('/reports/me', { params: { page }, signal });
 export const fetchReportsAPI = (status, page, signal) => api.get('/admin/reports', { params: { status, page }, signal });
 export const resolveReportAPI = (id, action) => api.patch('/admin/reports/' + id, { action });
 

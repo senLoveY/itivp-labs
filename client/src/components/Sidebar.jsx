@@ -1,6 +1,6 @@
 import { usePreferences } from '../preferences/context';
 import { NavLink } from 'react-router-dom';
-import { ChartIcon, CompassIcon, LogoutIcon, SettingsIcon, ShieldIcon, UserIcon } from './Icons';
+import { ChartIcon, CompassIcon, FlagIcon, LogoutIcon, SettingsIcon, ShieldIcon, UserIcon } from './Icons';
 import UserAvatar from './UserAvatar';
 import PreferencesControls from '../preferences/PreferencesControls';
 import NotificationBell from './NotificationBell';
@@ -10,7 +10,8 @@ function Sidebar({ username, avatarVersion, isAdmin, onlineCount, onLogout, onTo
   const pages = [
     { path: '/tweets', title: t('Лента'), icon: <CompassIcon /> },
     { path: '/profile', title: t('Профиль'), icon: <UserIcon /> },
-    { path: '/stats', title: t('Статистика'), icon: <ChartIcon /> }
+    { path: '/stats', title: t('Статистика'), icon: <ChartIcon /> },
+    { path: '/my-reports', title: t('Мои жалобы'), icon: <FlagIcon /> }
   ];
   if (isAdmin) pages.push({ path: '/admin', title: t('Админка'), icon: <ShieldIcon /> });
 

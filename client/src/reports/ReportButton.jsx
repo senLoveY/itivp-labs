@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { submitReportAPI } from '../api';
 import CloseIcon from '../components/CloseIcon';
 import { FlagIcon } from '../components/Icons';
@@ -42,7 +43,9 @@ export default function ReportButton({ targetType, targetId, commentId, disabled
         disabled={disabled || sent} onClick={open}>
         <FlagIcon aria-hidden="true" />
       </button>
-      {sent && <span className="hint" role="status">{t('Жалоба отправлена')}</span>}
+      {sent && (
+        <span className="hint" role="status">{t('Жалоба отправлена')} <Link to="/my-reports">{t('Мои жалобы')}</Link></span>
+      )}
       <dialog ref={dialog} className="composer-dialog report-dialog" aria-labelledby={titleId}
         onCancel={event => { if (busy) event.preventDefault(); }}>
         <form className="form" onSubmit={submit}>
