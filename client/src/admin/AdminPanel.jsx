@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { fetchUsersAPI } from '../api';
 import UsersTab from './UsersTab';
 import LogsTab from './LogsTab';
+import ReportsTab from './ReportsTab';
 
 function AdminPanel() {
   const { t } = usePreferences();
@@ -47,6 +48,9 @@ function AdminPanel() {
         <button className={tab === 'logs' ? 'btn-main' : ''} onClick={() => setTab('logs')}>
           {t('Журнал входов')}
         </button>
+        <button className={tab === 'reports' ? 'btn-main' : ''} onClick={() => setTab('reports')}>
+          {t('Жалобы')}
+        </button>
       </div>
 
       {notice && <p className="hint message">{notice}</p>}
@@ -62,6 +66,7 @@ function AdminPanel() {
       )}
 
       {tab === 'logs' && <LogsTab users={users} />}
+      {tab === 'reports' && <ReportsTab />}
     </div>
   );
 }

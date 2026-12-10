@@ -1797,3 +1797,52 @@ a.author-link:hover,
   gap: 5px;
   margin: 0 0 6px;
 }
+
+
+.report-dialog {
+  width: min(100% - 24px, 420px);
+}
+
+.report-dialog-body {
+  padding: 8px 20px;
+}
+
+.report-dialog-body label {
+  display: grid;
+  gap: 8px;
+}
+
+.report-dialog-body select {
+  font: inherit;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-input);
+  border-radius: 8px;
+}
+
+.report-card {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.report-card header,
+.report-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.report-card header {
+  justify-content: space-between;
+}
+
+.report-excerpt {
+  white-space: pre-wrap;
+}
+
+.report-actions {
+  margin-top: 12px;
+}

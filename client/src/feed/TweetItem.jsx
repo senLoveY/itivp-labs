@@ -5,6 +5,7 @@ import { useContext, useRef, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
 import CloseIcon from '../components/CloseIcon';
 import MentionText from '../components/MentionText';
+import ReportButton from '../reports/ReportButton';
 import EditPostDialog from './EditPostDialog';
 import PostTime from './PostTime';
 import CommentSection from './CommentSection';
@@ -12,7 +13,7 @@ import { HeartIcon, CommentIcon, LinkIcon, PinIcon } from '../components/Icons';
 import { tweetImageURL } from '../api';
 import { OnlineContext } from '../online';
 
-function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost }) {
+function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const postHref = useHref('/tweets/' + tweet.id);
@@ -185,6 +186,7 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
               <PinIcon aria-hidden="true" />
             </button>
           )}
+          {canReport && !tweet.pending && <ReportButton targetType="post" targetId={tweet.id} />}
           {canChange && (
             <>
               <button onClick={() => setEditing(true)} disabled={tweet.pending}>{t('Изменить')}</button>

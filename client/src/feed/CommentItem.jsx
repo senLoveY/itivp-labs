@@ -1,4 +1,5 @@
 import MentionText from '../components/MentionText';
+import ReportButton from '../reports/ReportButton';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useId, useState } from 'react';
@@ -186,6 +187,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
               {comment.likes}
             </button>
             <button onClick={() => toggleReply()} disabled={busy}>{t('Ответить')}</button>
+            {user && comment.authorId !== user.id && <ReportButton targetType="comment" targetId={comment._id} disabled={busy} />}
             {canChange && (
               <>
                 <button onClick={startEdit} disabled={busy}>{t('Изменить')}</button>
@@ -246,6 +248,9 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
                     {reply.likes}
                   </button>
                   <button onClick={() => toggleReply(reply.author)} disabled={busy}>{t('Ответить')}</button>
+                  {user && reply.authorId !== user.id && (
+                    <ReportButton targetType="reply" targetId={reply._id} commentId={comment._id} disabled={busy} />
+                  )}
                   {canEditReply && (
                     <button onClick={() => startEditReply(reply)} disabled={busy}>{t('Изменить')}</button>
                   )}

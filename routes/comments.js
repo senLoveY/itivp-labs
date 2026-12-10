@@ -8,6 +8,7 @@ const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
 const notifyMentions = require('../socket/notifyMentions');
+const { emitCommentsCount, announceCommentRemoval, deleteReply, announceReplyRemoval } = require('../services/contentRemoval');
 
 const router = express.Router();
 
@@ -20,18 +21,6 @@ async function sendComment(res, status, comment) {
     emitToTweet(comment.tweetId, 'comment:upsert', data);
     return res.status(status).json(data);
 }
-
-const emitCommentsCount = async (tweetId) => {
-    try {
-        const [row] = await Comment.aggregate([
-            { $match: { tweetId } },
-            { $group: { _id: null, count: { $sum: { $add: [1, { $size: '$replies' }] } } } }
-        ]);
-        getIO().emit('comment:count', { tweetId, count: row ? row.count : 0 });
-    } catch (error) {
-        console.error(error);
-    }
-};
 
 const checkObjectId = (req, res, next, value) => {
     if (!mongoose.isValidObjectId(value)) {
@@ -385,8 +374,8 @@ router.delete('/:id', verifyToken, isNotBanned, async (req, res) => {
 
         const deleted = await Comment.findByIdAndDelete(req.params.id);
 
-        await emitCommentsCount(deleted.tweetId);
-        emitToTweet(deleted.tweetId, 'comment:delete', { id: deleted._id, tweetId: deleted.tweetId });
+        if (!deleted) return res.status(404).json({ error: 'Comment not found' });
+        await announceCommentRemoval(deleted);
         const [data] = await publicComments([deleted]);
         res.status(200).json({ message: "Comment successfully deleted", deleted: data });
     } catch (error) {
@@ -686,14 +675,9 @@ router.delete('/:id/replies/:replyId', verifyToken, isNotBanned, async (req, res
             return res.status(403).json({ error: "Access denied. You can only delete your own replies." });
         }
 
-        const updated = await Comment.findByIdAndUpdate(
-            req.params.id,
-            { $pull: { replies: { _id: req.params.replyId } } },
-            { returnDocument: 'after' }
-        );
-
-        await emitCommentsCount(updated.tweetId);
-        await sendComment(res, 200, updated);
+        const updated = await deleteReply(req.params.id, req.params.replyId);
+        if (!updated) return res.status(404).json({ error: 'Comment or reply not found' });
+        res.json(await announceReplyRemoval(updated));
     } catch (error) {
         handleError(res, error, "Database error while deleting reply");
     }

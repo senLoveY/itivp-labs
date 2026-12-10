@@ -352,6 +352,7 @@ function TweetList({
         <TweetItem
           key={tweet.id}
           tweet={tweet}
+          canReport={Boolean(userId) && tweet.authorId !== userId}
           canChange={canChange(tweet)}
           commentsCount={commentCounts[tweet.id]}
           onLike={likeTweet}

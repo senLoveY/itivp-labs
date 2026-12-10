@@ -1,7 +1,6 @@
 const express = require('express');
 const { Op } = require('sequelize');
 const { Tweet, Like, User, Follow, sequelize } = require('../models');
-const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
@@ -10,6 +9,7 @@ const multer = require('multer');
 const { pipeline } = require('node:stream/promises');
 const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
 
+const { postImages, deletePost, announcePostRemoval } = require('../services/contentRemoval');
 const { publicPost, publicPosts } = require('../utils/publicIdentity');
 const { normalizeUsername, validUsername } = require('../utils/username');
 
@@ -33,10 +33,6 @@ function parsePostUpload(req, res, next) {
         }
         next();
     });
-}
-
-function postImages(image) {
-    return Array.isArray(image) ? image : image ? [image] : [];
 }
 
 /**
@@ -528,11 +524,8 @@ router.delete('/:id', verifyToken, isNotBanned, async (req, res) => {
         }
 
         const [deleted] = await publicPosts([tweet]);
-        await tweet.destroy();
-        await Promise.all(postImages(tweet.image).map(removeImage));
-        await Comment.deleteMany({ tweetId: tweet.id });
-
-        getIO().emit('tweet:delete', { id: tweet.id });
+        await sequelize.transaction(transaction => deletePost(tweet, transaction));
+        await announcePostRemoval(tweet);
         res.status(200).json({ message: "Tweet successfully deleted", deleted });
     } catch (error) {
         console.error(error);

@@ -12,6 +12,7 @@ const tweetRoutes = require('./routes/tweets');
 const adminRoutes = require('./routes/admin');
 const userRoutes = require('./routes/users');
 const followRoutes = require('./routes/follows');
+const reportRoutes = require('./routes/reports');
 const commentRoutes = require('./routes/comments');
 const notificationRoutes = require('./routes/notifications');
 const connectMongo = require('./config/mongo');
@@ -32,6 +33,7 @@ app.use('/auth', authRoutes);
 app.use('/tweets', tweetRoutes);
 app.use('/comments', commentRoutes);
 app.use('/notifications', notificationRoutes);
+app.use('/', reportRoutes);
 app.use('/admin', verifyToken, isAdmin, adminRoutes);
 app.use('/', userRoutes, followRoutes);
 

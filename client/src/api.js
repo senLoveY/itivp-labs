@@ -91,3 +91,8 @@ export const unfollowUserAPI = username => api.delete('/users/' + encodeURICompo
 export const pinTweetAPI = tweetId => api.put('/profile/pin', { tweetId });
 export const saveProfileAPI = data => api.patch('/profile', data);
 export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar', params: { username, v: version } });
+
+
+export const submitReportAPI = data => api.post('/reports', data);
+export const fetchReportsAPI = (status, page, signal) => api.get('/admin/reports', { params: { status, page }, signal });
+export const resolveReportAPI = (id, action) => api.patch('/admin/reports/' + id, { action });
