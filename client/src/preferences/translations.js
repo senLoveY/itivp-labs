@@ -1,4 +1,11 @@
 export const english = {
+  'Закреплено': 'Pinned',
+  'Закрепить публикацию': 'Pin post',
+  'Открепить публикацию': 'Unpin post',
+  'Публикация больше недоступна.': 'This post is no longer available.',
+  'Закрепить можно только свою публикацию.': 'You can only pin your own posts.',
+  'Укажите корректный ID публикации.': 'Enter a valid post ID.',
+  'Не удалось изменить закрепление.': 'Could not change the pinned post.',
   'Новое упоминание': 'New mention',
   'Комментарий уже изменился. Обновите страницу.': 'The comment has changed. Refresh the page.',
   'Ответ уже изменился. Обновите страницу.': 'The reply has changed. Refresh the page.',

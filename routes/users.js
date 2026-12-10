@@ -71,6 +71,57 @@ router.get('/profile/preferences-key', verifyToken, isNotBanned, (req, res) => {
     });
 });
 
+/**
+ * @swagger
+ * /profile/pin:
+ *   put:
+ *     summary: Pin one of the current user's posts or remove the pin with null
+ *     tags: [Users & Admin]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [tweetId]
+ *             properties:
+ *               tweetId:
+ *                 type: integer
+ *                 nullable: true
+ *     responses:
+ *       200:
+ *         description: Returns the current pinnedTweetId
+ *       400:
+ *         description: Invalid tweet ID
+ *       403:
+ *         description: The post belongs to another user or access is denied
+ *       404:
+ *         description: The post or account no longer exists
+ */
+router.put('/profile/pin', verifyToken, isNotBanned, async (req, res, next) => {
+    const { tweetId } = req.body ?? {};
+    if (tweetId !== null && (!Number.isInteger(tweetId) || tweetId < 1 || tweetId > 2147483647)) {
+        return res.status(400).json({ error: 'Укажите корректный ID публикации.' });
+    }
+
+    try {
+        const status = await sequelize.transaction(async transaction => {
+            if (tweetId !== null) {
+                const tweet = await Tweet.findByPk(tweetId, { transaction, lock: transaction.LOCK.UPDATE });
+                if (!tweet) return 404;
+                if (tweet.author !== req.account.email) return 403;
+            }
+            const [updated] = await User.update({ pinnedTweetId: tweetId }, { where: { id: req.user.id }, transaction });
+            return updated ? 200 : 404;
+        });
+        if (status === 404) return res.status(404).json({ error: 'Публикация больше недоступна.' });
+        if (status === 403) return res.status(403).json({ error: 'Закрепить можно только свою публикацию.' });
+        res.json({ pinnedTweetId: tweetId });
+    } catch (error) {
+        next(error);
+    }
+});
+
 router.get('/users/profile', async (req, res, next) => {
     try {
         const username = normalizeUsername(req.query.username);

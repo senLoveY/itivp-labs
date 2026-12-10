@@ -8,11 +8,11 @@ import MentionText from '../components/MentionText';
 import EditPostDialog from './EditPostDialog';
 import PostTime from './PostTime';
 import CommentSection from './CommentSection';
-import { HeartIcon, CommentIcon, LinkIcon } from '../components/Icons';
+import { HeartIcon, CommentIcon, LinkIcon, PinIcon } from '../components/Icons';
 import { tweetImageURL } from '../api';
 import { OnlineContext } from '../online';
 
-function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTagClick, onAuthorClick, onOpenPost }) {
+function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const postHref = useHref('/tweets/' + tweet.id);
@@ -76,6 +76,7 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
       </UserAvatar>
 
       <div className="tweet-body">
+        {tweet.pinned && <p className="pinned-label hint"><PinIcon aria-hidden="true" /> {t('Закреплено')}</p>}
         <div className="tweet-top">
           <b>{authorPath
             ? <Link className="author-link" to={authorPath}>{displayUsername(tweet.author, t)}</Link>
@@ -176,6 +177,14 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
             <LinkIcon aria-hidden="true" />
           </button>
           {linkCopied && <span className="hint" role="status">{t('Ссылка скопирована')}</span>}
+          {onTogglePin && (
+            <button type="button" className="copy-link-btn" disabled={tweet.pending || pinning}
+              title={t(tweet.pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
+              aria-label={t(tweet.pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
+              onClick={onTogglePin}>
+              <PinIcon aria-hidden="true" />
+            </button>
+          )}
           {canChange && (
             <>
               <button onClick={() => setEditing(true)} disabled={tweet.pending}>{t('Изменить')}</button>

@@ -1,6 +1,6 @@
 import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, likeTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
+import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, likeTweetAPI, fetchCommentCountsAPI, getCurrentUser, pinTweetAPI } from '../api';
 import { getCache, setCache, clearCache } from '../cache';
 import Loader from '../components/Loader';
 import TweetForm from './TweetForm';
@@ -40,6 +40,8 @@ function TweetList({
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [sort, setSort] = useState('new');
+  const [pinning, setPinning] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   const [fresh, setFresh] = useState([]);
 
@@ -72,7 +74,7 @@ function TweetList({
   }, [author, sort, following, userId]);
 
   function loadMore() {
-    if (loading || loadingMore || !hasMore) return;
+    if (loading || loadingMore || pinning || !hasMore) return;
     setLoadingMore(true);
 
     fetchTweetsAPI({ search, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: tweets.length })
@@ -118,7 +120,7 @@ function TweetList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [search, loadTweets, enabled]);
+  }, [search, loadTweets, enabled, revision]);
 
   useEffect(() => {
     if (!notice) return;
@@ -152,7 +154,7 @@ function TweetList({
 
     function onUpdate(tweet) {
       clearCache();
-      setTweets(prev => prev.map(t => (t.id === tweet.id ? { ...tweet, liked: t.liked } : t)));
+      setTweets(prev => prev.map(t => (t.id === tweet.id ? { ...tweet, liked: t.liked, pinned: t.pinned } : t)));
     }
 
     function onDelete({ id }) {
@@ -273,6 +275,20 @@ function TweetList({
     return tweet.authorId === user?.id || user?.role === 'admin';
   }
 
+  async function togglePin(tweet) {
+    setPinning(true);
+    setNotice('');
+    try {
+      await pinTweetAPI(tweet.pinned ? null : tweet.id);
+      clearCache();
+      setRevision(value => value + 1);
+    } catch (error) {
+      setNotice(t(error.response?.data?.error || 'Не удалось изменить закрепление.'));
+    } finally {
+      setPinning(false);
+    }
+  }
+
   async function saveEdit(id, newContent, hashtags, images) {
     const old = tweets.find(t => t.id === id);
 
@@ -281,7 +297,7 @@ function TweetList({
     try {
       const res = await updateTweetAPI(id, { content: newContent, hashtags, imageKeys: images?.map(image => image.key) });
       clearCache();
-      setTweets(prev => prev.map(t => (t.id === id ? { ...res.data, liked: t.liked } : t)));
+      setTweets(prev => prev.map(t => (t.id === id ? { ...res.data, liked: t.liked, pinned: t.pinned } : t)));
     } catch (err) {
       setTweets(prev => prev.map(t => (t.id === id ? old : t)));
       throw new Error(t('Не удалось сохранить публикацию:') + ' ' + errorText(err), { cause: err });
@@ -339,6 +355,8 @@ function TweetList({
           canChange={canChange(tweet)}
           commentsCount={commentCounts[tweet.id]}
           onLike={likeTweet}
+          onTogglePin={author && tweet.authorId === userId ? () => togglePin(tweet) : undefined}
+          pinning={pinning || loading || loadingMore}
           onDelete={deleteTweet}
           onSave={saveEdit}
           onTagClick={onSearchChange}

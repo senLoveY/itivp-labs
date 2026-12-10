@@ -246,11 +246,13 @@ router.get('/', (req, res, next) => {
             };
         }
 
+        let pinnedTweetId = null;
         if (author) {
             if (!validUsername(author)) return res.json([]);
-            const account = await User.findOne({ where: { username: author }, attributes: ['email'] });
+            const account = await User.findOne({ where: { username: author }, attributes: ['email', 'pinnedTweetId'] });
             if (!account) return res.json([]);
             whereClause.author = account.email;
+            pinnedTweetId = account.pinnedTweetId;
         }
 
         if (req.query.following === 'true') {
@@ -270,9 +272,13 @@ router.get('/', (req, res, next) => {
             likes: [['likesCount', 'DESC'], ['createdAt', 'DESC'], ['id', 'DESC']]
         };
 
+        const order = Object.hasOwn(orders, sort) ? orders[sort] : orders.new;
+        if (Number.isInteger(pinnedTweetId)) {
+            order.unshift([sequelize.literal(`CASE WHEN "Tweet"."id" = ${pinnedTweetId} THEN 0 ELSE 1 END`), 'ASC']);
+        }
         const tweets = await Tweet.findAll({
             where: whereClause,
-            order: orders[sort] || orders.new,
+            order,
             limit: limit,
             offset: offset
         });
@@ -287,7 +293,7 @@ router.get('/', (req, res, next) => {
         }
 
         const posts = await publicPosts(tweets);
-        res.status(200).json(posts.map(post => ({ ...post, liked: likedIds.includes(post.id) })));
+        res.status(200).json(posts.map(post => ({ ...post, liked: likedIds.includes(post.id), pinned: post.id === pinnedTweetId })));
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while fetching tweets" });

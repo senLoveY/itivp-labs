@@ -22,6 +22,7 @@ module.exports = (sequelize, DataTypes) => {
     username: { type: DataTypes.STRING(24), allowNull: false, unique: true },
     status: { type: DataTypes.STRING(120), allowNull: false, defaultValue: '' },
     avatar: DataTypes.JSONB,
+    pinnedTweetId: DataTypes.INTEGER,
     passwordHash: {
       type: DataTypes.STRING,
       allowNull: false
