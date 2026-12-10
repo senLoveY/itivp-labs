@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -8,7 +9,8 @@ import { BellIcon } from './Icons';
 const TITLES = {
   like: 'Новый лайк',
   comment: 'Новый комментарий',
-  reply: 'Новый ответ'
+  reply: 'Новый ответ',
+  mention: 'Новое упоминание'
 };
 
 function notificationText(n, t) {
@@ -107,7 +109,9 @@ function NotificationBell({ onToast }) {
           {items.map(n => (
             <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
               <div>
-                <b>{t(TITLES[n.type] ?? n.type)}</b> {t('от')} {displayUsername(n.from, t)}
+                {n.type === 'mention' && n.tweetId
+                  ? <Link className="mention-link" to={'/tweets/' + n.tweetId} onClick={close}><b>{t(TITLES.mention)}</b></Link>
+                  : <b>{t(TITLES[n.type] ?? n.type)}</b>} {t('от')} {displayUsername(n.from, t)}
               </div>
               {n.text && <div className="bell-text">«{n.text}»</div>}
               <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>

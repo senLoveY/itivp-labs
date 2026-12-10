@@ -1,4 +1,7 @@
 export const english = {
+  'Новое упоминание': 'New mention',
+  'Комментарий уже изменился. Обновите страницу.': 'The comment has changed. Refresh the page.',
+  'Ответ уже изменился. Обновите страницу.': 'The reply has changed. Refresh the page.',
   'Тип ленты': 'Feed type',
   'Все': 'All',
   'Подписки': 'Following',

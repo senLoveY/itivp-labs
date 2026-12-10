@@ -7,6 +7,7 @@ const { Tweet, User } = require('../models');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
+const notifyMentions = require('../socket/notifyMentions');
 
 const router = express.Router();
 
@@ -267,7 +268,9 @@ router.post('/', verifyToken, isNotBanned, async (req, res) => {
         });
 
         await emitCommentsCount(tweetId);
-        await notify({ to: tweet.author, from: req.user.email, type: 'comment', tweetId, text });
+        const from = req.user.email;
+        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId, text: comment.text });
+        if (!mentions.has(tweet.author)) await notify({ to: tweet.author, from, type: 'comment', tweetId, text: comment.text });
         await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while creating comment");
@@ -332,8 +335,15 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
             update.$push = { editHistory: { text: comment.text } };
         }
 
-        const updated = await Comment.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after', runValidators: true });
+        const updated = await Comment.findOneAndUpdate(
+            { _id: req.params.id, text: comment.text }, update, { returnDocument: 'after', runValidators: true }
+        );
+        if (!updated) return res.status(409).json({ error: 'Комментарий уже изменился. Обновите страницу.' });
 
+        void notifyMentions({
+            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId,
+            text: updated.text, previousText: comment.text
+        });
         await sendComment(res, 200, updated);
     } catch (error) {
         handleError(res, error, "Database error while updating comment");
@@ -494,8 +504,11 @@ router.post('/:id/replies', verifyToken, isNotBanned, async (req, res) => {
         }
 
         await emitCommentsCount(comment.tweetId);
-        // отвечают либо на конкретный ответ (replyTo), либо на сам комментарий
-        await notify({ to: replyTo || comment.author, from: req.user.email, type: 'reply', tweetId: comment.tweetId, text });
+        const from = req.user.email;
+        const to = replyTo || comment.author;
+        const replyText = comment.replies.at(-1).text;
+        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId: comment.tweetId, text: replyText });
+        if (!mentions.has(to)) await notify({ to, from, type: 'reply', tweetId: comment.tweetId, text: replyText });
         await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while adding reply");
@@ -617,11 +630,16 @@ router.put('/:id/replies/:replyId', verifyToken, isNotBanned, async (req, res) =
         }
 
         const updated = await Comment.findOneAndUpdate(
-            { _id: req.params.id, 'replies._id': req.params.replyId },
+            { _id: req.params.id, replies: { $elemMatch: { _id: req.params.replyId, text: reply.text } } },
             { $set: { 'replies.$.text': text, 'replies.$.editedAt': new Date() } },
             { returnDocument: 'after', runValidators: true }
         );
 
+        if (!updated) return res.status(409).json({ error: 'Ответ уже изменился. Обновите страницу.' });
+
+        void notifyMentions({
+            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId, text, previousText: reply.text
+        });
         await sendComment(res, 200, updated);
     } catch (error) {
         handleError(res, error, "Database error while updating reply");

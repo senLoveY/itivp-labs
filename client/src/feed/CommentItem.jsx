@@ -1,3 +1,4 @@
+import MentionText from '../components/MentionText';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useId, useState } from 'react';
@@ -175,7 +176,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
             <button onClick={() => setEditing(false)}>{t('Отмена')}</button>
           </div>
         ) : (
-          <p className="comment-text">{comment.text}</p>
+          <p className="comment-text"><MentionText text={comment.text} /></p>
         )}
 
         {!editing && (
@@ -233,7 +234,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
                       {displayUsername(reply.replyTo, t)}
                     </span>
                   )}
-                  {reply.text}
+                  <MentionText text={reply.text} />
                 </p>
                 <div className="comment-buttons">
                   <button

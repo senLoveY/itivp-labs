@@ -5,6 +5,7 @@ const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
+const notifyMentions = require('../socket/notifyMentions');
 const multer = require('multer');
 const { pipeline } = require('node:stream/promises');
 const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
@@ -445,6 +446,7 @@ router.post('/', verifyToken, isNotBanned, parsePostUpload, async (req, res) => 
 
         const post = publicPost(newTweet, new Map([[author, req.account]]));
         getIO().emit('tweet:new', post);
+        void notifyMentions({ authorId: req.user.id, from: req.user.email, tweetId: post.id, text: post.content });
         res.status(201).json(post);
     } catch (error) {
         if (!newTweet) await Promise.all(images.map(removeImage));
@@ -488,14 +490,18 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
                 removed = images.filter(image => !kept.has(image.key));
                 changes.image = imageKeys.length ? imageKeys.map(key => byKey.get(key)) : null;
             }
+            const previousText = tweet.content;
             await tweet.update(changes, { transaction });
-            return { tweet, removed };
+            return { tweet, removed, previousText };
         });
 
         if (result.error) return res.status(result.status).json({ error: result.error });
         await Promise.all(result.removed.map(removeImage));
         const [post] = await publicPosts([result.tweet]);
         getIO().emit('tweet:update', post);
+        void notifyMentions({
+            authorId: req.user.id, from: req.user.email, tweetId: post.id, text: post.content, previousText: result.previousText
+        });
         res.status(200).json(post);
     } catch (error) {
         console.error(error);

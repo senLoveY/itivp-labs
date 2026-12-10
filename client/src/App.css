@@ -1782,3 +1782,10 @@ a.author-link:hover,
 .profile-connections {
   margin-top: 12px;
 }
+
+
+.mention-link {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

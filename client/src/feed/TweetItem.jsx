@@ -4,6 +4,7 @@ import { usePreferences } from '../preferences/context';
 import { useContext, useRef, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
 import CloseIcon from '../components/CloseIcon';
+import MentionText from '../components/MentionText';
 import EditPostDialog from './EditPostDialog';
 import PostTime from './PostTime';
 import CommentSection from './CommentSection';
@@ -86,7 +87,7 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
           className={full ? 'tweet-text' : 'tweet-text clickable'}
           onClick={() => !full && !tweet.pending && onOpenPost?.(tweet)}
         >
-          {tweet.content}
+          <MentionText text={tweet.content} />
         </p>
         {editing && <EditPostDialog tweet={tweet} images={images} onSave={onSave}
           onClose={() => setEditing(false)} />}
