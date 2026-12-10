@@ -1,4 +1,11 @@
 export const english = {
+  'Ник': 'Username',
+  'Пользователь не найден': 'User not found',
+  'Ник должен содержать от 3 до 24 латинских букв, цифр или знаков подчёркивания.': 'Use 3 to 24 Latin letters, digits or underscores for your username.',
+  'Этот ник зарезервирован.': 'This username is reserved.',
+  'Этот ник уже занят.': 'This username is already taken.',
+  'Неверный ник получателя.': 'Invalid recipient username.',
+  'Получатель не найден.': 'Recipient not found.',
   'в сети': 'is online',
   'вышел': 'went offline',
   'Соединение восстановлено': 'Connection restored',

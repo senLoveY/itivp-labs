@@ -112,7 +112,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       <TweetItem
         tweet={tweet}
         full
-        canChange={tweet.author === user?.email || user?.role === 'admin'}
+        canChange={tweet.authorId === user?.id || user?.role === 'admin'}
         commentsCount={commentsCount}
         onLike={like}
         onDelete={remove}

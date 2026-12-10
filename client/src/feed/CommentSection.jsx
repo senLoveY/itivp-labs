@@ -9,9 +9,9 @@ function errorText(err) {
   return err.response?.data?.error || 'сервер недоступен';
 }
 
-function typingText(emails, t) {
-  if (emails.length === 1) return `${emails[0]} ${t('печатает…')}`;
-  return `${emails.length} ${t(emails.length < 5 ? 'человека' : 'человек')} ${t('печатают…')}`;
+function typingText(users, t) {
+  if (users.length === 1) return `@${users[0].username} ${t('печатает…')}`;
+  return `${users.length} ${t(users.length < 5 ? 'человека' : 'человек')} ${t('печатают…')}`;
 }
 
 function upsert(list, comment) {
@@ -71,7 +71,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
   });
 
   useEffect(() => {
-    const me = getCurrentUser()?.email;
+    const me = getCurrentUser()?.id;
 
     function join() {
       socket.emit('tweet:join', tweetId, (res) => {
@@ -87,11 +87,11 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       if (from === tweetId) setComments(prev => prev.filter(c => c._id !== id));
     }
 
-    function onTyping({ tweetId: from, email, typing: isTyping }) {
-      if (from !== tweetId || email === me) return;
+    function onTyping({ tweetId: from, user, typing: isTyping }) {
+      if (from !== tweetId || user.id === me) return;
       setTypers(prev => {
-        const rest = prev.filter(e => e !== email);
-        return isTyping ? [...rest, email] : rest;
+        const rest = prev.filter(activeUser => activeUser.id !== user.id);
+        return isTyping ? [...rest, user] : rest;
       });
     }
 

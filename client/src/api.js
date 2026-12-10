@@ -50,7 +50,7 @@ export function getCurrentUser() {
 }
 
 export const loginAPI = (email, password) => api.post('/auth/login', { email, password });
-export const registerAPI = (email, password) => api.post('/auth/register', { email, password });
+export const registerAPI = (email, username, password) => api.post('/auth/register', { email, username, password });
 
 export const fetchTweetsAPI = (params, signal) => api.get('/tweets', { params, signal });
 export const fetchTweetAPI = (id, signal) => api.get('/tweets/' + id, { signal });
@@ -85,6 +85,6 @@ export const readNotificationsAPI = () => api.patch('/notifications/read');
 
 export const fetchPreferencesKeyAPI = signal => api.get('/profile/preferences-key', { signal });
 export const fetchMyProfileAPI = signal => api.get('/profile', { signal });
-export const fetchPublicProfileAPI = (email, signal) => api.get('/users/profile', { params: { email }, signal });
+export const fetchPublicProfileAPI = (username, signal) => api.get('/users/profile', { params: { username }, signal });
 export const saveProfileAPI = data => api.patch('/profile', data);
-export const avatarURL = (email, version) => api.getUri({ url: '/users/avatar', params: { email, v: version } });
+export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar', params: { username, v: version } });

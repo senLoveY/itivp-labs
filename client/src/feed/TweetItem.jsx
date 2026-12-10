@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useContext, useRef, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
@@ -11,6 +13,7 @@ import { OnlineContext } from '../online';
 
 function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDelete, onSave, onTagClick, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
+  const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const [editing, setEditing] = useState(false);
   const [showComments, setShowComments] = useState(false);
   const online = useContext(OnlineContext);
@@ -54,13 +57,16 @@ function TweetItem({ tweet, full = false, canChange, commentsCount, onLike, onDe
 
   return (
     <div className="tweet">
-      <UserAvatar email={tweet.author} className="author-link" onClick={() => onAuthorClick(tweet.author)}>
-        {online.has(tweet.author) && <span className="online-dot" title={t('В сети')} />}
+      <UserAvatar username={tweet.author} as={authorPath ? Link : 'div'}
+        className={authorPath ? 'author-link' : ''} {...(authorPath ? { to: authorPath } : {})}>
+        {online.has(tweet.authorId) && <span className="online-dot" title={t('В сети')} />}
       </UserAvatar>
 
       <div className="tweet-body">
         <div className="tweet-top">
-          <b className="author-link" onClick={() => onAuthorClick(tweet.author)}>{tweet.author}</b>
+          <b>{authorPath
+            ? <Link className="author-link" to={authorPath}>{displayUsername(tweet.author, t)}</Link>
+            : displayUsername(tweet.author, t)}</b>
           <PostTime value={tweet.createdAt} pending={tweet.pending} />
         </div>
 

@@ -1,6 +1,6 @@
 const express = require('express');
 const { Op } = require('sequelize');
-const { Tweet, Like, sequelize } = require('../models');
+const { Tweet, Like, User, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
 const { getIO } = require('../socket');
@@ -8,6 +8,9 @@ const notify = require('../socket/notify');
 const multer = require('multer');
 const { pipeline } = require('node:stream/promises');
 const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
+
+const { publicPost, publicPosts } = require('../utils/publicIdentity');
+const { normalizeUsername, validUsername } = require('../utils/username');
 
 const router = express.Router();
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 2, parts: 7 } }).array('image', 4);
@@ -132,7 +135,7 @@ function normalizeHashtags(hashtags = []) {
  *         name: author
  *         schema:
  *           type: string
- *         description: Only tweets of this author (exact email)
+ *         description: Only tweets of this author (exact public username)
  *       - in: query
  *         name: sort
  *         schema:
@@ -206,14 +209,20 @@ router.get('/', async (req, res) => {
         const limit = parseInt(req.query.limit) || 10;
         const offset = parseInt(req.query.offset) || 0;
         const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-        const author = req.query.author || '';
+        const author = normalizeUsername(req.query.author);
+        const authorSearch = search.replace(/^@/, '');
+        const matchingAuthors = authorSearch && /^[a-z0-9_]+$/i.test(authorSearch)
+            ? await User.findAll({
+                where: sequelize.where(sequelize.fn('strpos', sequelize.col('username'), authorSearch.toLowerCase()), { [Op.gt]: 0 }),
+                attributes: ['email']
+            }) : [];
         const sort = req.query.sort || 'new';
 
         const hashtagsText = sequelize.cast(sequelize.col('hashtags'), 'text');
         let whereClause = search ? {
             [Op.or]: [
                 { content: { [Op.iLike]: `%${search}%` } },
-                { author: { [Op.iLike]: `%${search}%` } },
+                { author: { [Op.in]: matchingAuthors.map(user => user.email) } },
                 sequelize.where(hashtagsText, { [Op.iLike]: `%${search}%` })
             ]
         } : {};
@@ -229,7 +238,10 @@ router.get('/', async (req, res) => {
         }
 
         if (author) {
-            whereClause.author = author;
+            if (!validUsername(author)) return res.json([]);
+            const account = await User.findOne({ where: { username: author }, attributes: ['email'] });
+            if (!account) return res.json([]);
+            whereClause.author = account.email;
         }
 
         const orders = {
@@ -254,7 +266,8 @@ router.get('/', async (req, res) => {
             likedIds = likes.map(l => l.tweetId);
         }
 
-        res.status(200).json(tweets.map(t => ({ ...t.toJSON(), liked: likedIds.includes(t.id) })));
+        const posts = await publicPosts(tweets);
+        res.status(200).json(posts.map(post => ({ ...post, liked: likedIds.includes(post.id) })));
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while fetching tweets" });
@@ -369,7 +382,8 @@ router.get('/:id', async (req, res) => {
         
         const user = getUserFromToken(req);
         const liked = user && await Like.findOne({ where: { userId: user.id, tweetId: tweet.id }, attributes: ['id'] });
-        res.status(200).json({ ...tweet.toJSON(), liked: Boolean(liked) });
+        const [post] = await publicPosts([tweet]);
+        res.status(200).json({ ...post, liked: Boolean(liked) });
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while fetching tweet" });
@@ -410,8 +424,9 @@ router.post('/', verifyToken, isNotBanned, parsePostUpload, async (req, res) => 
             image: images.length ? images : null
         });
 
-        getIO().emit('tweet:new', newTweet);
-        res.status(201).json(newTweet);
+        const post = publicPost(newTweet, new Map([[author, req.account]]));
+        getIO().emit('tweet:new', post);
+        res.status(201).json(post);
     } catch (error) {
         if (!newTweet) await Promise.all(images.map(removeImage));
         console.error(error);
@@ -460,8 +475,9 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
 
         if (result.error) return res.status(result.status).json({ error: result.error });
         await Promise.all(result.removed.map(removeImage));
-        getIO().emit('tweet:update', result.tweet);
-        res.status(200).json(result.tweet);
+        const [post] = await publicPosts([result.tweet]);
+        getIO().emit('tweet:update', post);
+        res.status(200).json(post);
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while updating tweet" });
@@ -480,12 +496,13 @@ router.delete('/:id', verifyToken, isNotBanned, async (req, res) => {
             return res.status(403).json({ error: "Access denied. You can only delete your own tweets." });
         }
 
+        const [deleted] = await publicPosts([tweet]);
         await tweet.destroy();
         await Promise.all(postImages(tweet.image).map(removeImage));
         await Comment.deleteMany({ tweetId: tweet.id });
 
         getIO().emit('tweet:delete', { id: tweet.id });
-        res.status(200).json({ message: "Tweet successfully deleted", deleted: tweet });
+        res.status(200).json({ message: "Tweet successfully deleted", deleted });
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while deleting tweet" });
@@ -547,7 +564,8 @@ router.post('/:id/like', verifyToken, isNotBanned, async (req, res) => {
         if (result.liked) {
             await notify({ to: result.author, from: req.user.email, type: 'like', tweetId: result.id, text: result.content });
         }
-        res.status(200).json(result);
+        const [post] = await publicPosts([result]);
+        res.status(200).json(post);
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while liking tweet" });

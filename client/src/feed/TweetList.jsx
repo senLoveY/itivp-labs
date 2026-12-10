@@ -15,6 +15,8 @@ function makeTempId() {
 
 function TweetList({
   author = '',
+  username = '',
+  enabled = true,
   title = '',
   header = null,
   showForm = true,
@@ -100,6 +102,7 @@ function TweetList({
   }
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
 
     const timer = setTimeout(() => {
@@ -112,7 +115,7 @@ function TweetList({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [search, loadTweets]);
+  }, [search, loadTweets, enabled]);
 
   useEffect(() => {
     if (!notice) return;
@@ -139,7 +142,7 @@ function TweetList({
 
   useEffect(() => {
     function onNew(tweet) {
-      if (tweet.author === user?.email || author || search) return;
+      if (tweet.authorId === user?.id || author || search) return;
       clearCache();
       setFresh(prev => [{ ...tweet, liked: false }, ...prev]);
     }
@@ -177,7 +180,7 @@ function TweetList({
       socket.off('tweet:like', onLike);
       socket.off('comment:count', onCommentsCount);
     };
-  }, [author, search, user?.email]);
+  }, [author, search, user?.id]);
 
   function showFresh() {
     setTweets(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
@@ -191,7 +194,8 @@ function TweetList({
     const tempTweet = {
       ...data,
       id: tempId,
-      author: localStorage.getItem('email'),
+      author: username,
+      authorId: user?.id,
       likesCount: 0,
       createdAt: new Date().toISOString(),
       liked: false,
@@ -263,7 +267,7 @@ function TweetList({
   }
 
   function canChange(tweet) {
-    return tweet.author === user?.email || user?.role === 'admin';
+    return tweet.authorId === user?.id || user?.role === 'admin';
   }
 
   async function saveEdit(id, newContent, hashtags, images) {
@@ -298,7 +302,7 @@ function TweetList({
         </div>
       )}
 
-      {showForm && <TweetForm sending={sending} onAdd={addTweet} />}
+      {showForm && <TweetForm username={username} sending={sending} onAdd={addTweet} />}
 
       {fresh.length > 0 && (
         <button className="fresh-btn" onClick={showFresh}>

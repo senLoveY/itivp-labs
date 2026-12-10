@@ -5,7 +5,7 @@ import UserAvatar from './UserAvatar';
 import PreferencesControls from '../preferences/PreferencesControls';
 import NotificationBell from './NotificationBell';
 
-function Sidebar({ email, avatarVersion, isAdmin, onlineCount, onLogout, onToast }) {
+function Sidebar({ username, avatarVersion, isAdmin, onlineCount, onLogout, onToast }) {
   const { t } = usePreferences();
   const pages = [
     { path: '/tweets', title: t('Лента'), icon: <CompassIcon /> },
@@ -45,8 +45,8 @@ function Sidebar({ email, avatarVersion, isAdmin, onlineCount, onLogout, onToast
         </div>
 
         <div className="side-user">
-          <UserAvatar email={email} version={avatarVersion} />
-          <span className="side-label side-email" title={email}>{email}</span>
+          <UserAvatar username={username} version={avatarVersion} />
+          <span className="side-label side-email" title={username ? '@' + username : undefined}>{username && '@' + username}</span>
           <button className="side-logout" onClick={onLogout} title={t('Выйти')}>
             <LogoutIcon />
           </button>

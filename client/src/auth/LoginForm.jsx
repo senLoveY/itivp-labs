@@ -6,6 +6,7 @@ import { clearCache } from '../cache';
 function LoginForm({ onLogin }) {
   const { t } = usePreferences();
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -19,11 +20,10 @@ function LoginForm({ onLogin }) {
 
     try {
       if (isRegister) {
-        await registerAPI(email, password);
+        await registerAPI(email, username, password);
       }
       const res = await loginAPI(email, password);
       localStorage.setItem('token', res.data.token);
-      localStorage.setItem('email', res.data.email);
       clearCache();
       onLogin(res.data.token);
     } catch (err) {
@@ -44,6 +44,15 @@ function LoginForm({ onLogin }) {
           value={email}
           onChange={e => setEmail(e.target.value)}
         />
+        {isRegister && (
+          <label>
+            {t('Ник')}
+            <input name="username" autoComplete="nickname" value={username}
+              onChange={event => setUsername(event.target.value)} minLength={3} maxLength={24}
+              pattern="[A-Za-z0-9_]{3,24}" required aria-describedby="registration-username-hint" />
+            <small className="hint" id="registration-username-hint">{t('Ник должен содержать от 3 до 24 латинских букв, цифр или знаков подчёркивания.')}</small>
+          </label>
+        )}
         <div className="login-password">
           <input
             type={showPassword ? 'text' : 'password'}
@@ -78,7 +87,7 @@ function LoginForm({ onLogin }) {
         </button>
       </form>
 
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{t(error)}</p>}
 
       <p className="hint">
         {isRegister ? t('Уже есть аккаунт?') + ' ' : t('Нет аккаунта?') + ' '}

@@ -1,5 +1,6 @@
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
+const { User } = require('../models');
 
 let io = null;
 
@@ -8,31 +9,42 @@ const online = new Map();
 const initSocket = (server) => {
     io = new Server(server, { cors: { origin: '*' } });
 
-    io.use((socket, next) => {
+    io.use(async (socket, next) => {
         const header = socket.handshake.headers.authorization;
         const token = socket.handshake.auth?.token || (header && header.split(' ')[1]);
         if (!token) {
             return next(new Error("Token not provided."));
         }
 
+        let identity;
         try {
-            socket.data.user = jwt.verify(token, process.env.JWT_SECRET);
+            identity = jwt.verify(token, process.env.JWT_SECRET);
+        } catch {
+            return next(new Error("Invalid or expired token."));
+        }
+
+        try {
+            const account = await User.findByPk(identity.id, { attributes: ['id', 'email', 'username', 'isBanned'] });
+            if (!account || account.isBanned) return next(new Error("Invalid or expired token."));
+            socket.data.user = { id: account.id, email: account.email, username: account.username };
             next();
         } catch (error) {
-            next(new Error("Invalid or expired token."));
+            console.error('Socket account lookup failed:', error);
+            next(new Error('Account lookup failed.'));
         }
     });
 
     io.on('connection', (socket) => {
-        const { email } = socket.data.user;
+        const { email, id: userId } = socket.data.user;
+        const publicUser = () => ({ id: userId, username: socket.data.user.username });
         console.log(`Socket connected: ${email} (${socket.id})`);
 
         socket.join(`user:${email}`);
 
-        const count = online.get(email) || 0;
-        online.set(email, count + 1);
+        const count = online.get(userId) || 0;
+        online.set(userId, count + 1);
         if (count === 0) {
-            socket.broadcast.emit('user:online', email);
+            socket.broadcast.emit('user:online', publicUser());
         }
         socket.emit('users:online', [...online.keys()]);
 
@@ -51,13 +63,13 @@ const initSocket = (server) => {
         socket.on('comment:typing', ({ tweetId, typing } = {}) => {
             const room = `tweet:${tweetId}`;
             if (!socket.rooms.has(room)) return;
-            socket.to(room).emit('comment:typing', { tweetId, email, typing: Boolean(typing) });
+            socket.to(room).emit('comment:typing', { tweetId, user: publicUser(), typing: Boolean(typing) });
         });
 
         socket.on('disconnecting', () => {
             for (const room of socket.rooms) {
                 if (room.startsWith('tweet:')) {
-                    socket.to(room).emit('comment:typing', { tweetId: Number(room.slice(6)), email, typing: false });
+                    socket.to(room).emit('comment:typing', { tweetId: Number(room.slice(6)), user: publicUser(), typing: false });
                 }
             }
         });
@@ -65,12 +77,12 @@ const initSocket = (server) => {
         socket.on('disconnect', (reason) => {
             console.log(`Socket disconnected: ${email} (${socket.id}), ${reason}`);
 
-            const left = online.get(email) - 1;
+            const left = online.get(userId) - 1;
             if (left > 0) {
-                online.set(email, left);
+                online.set(userId, left);
             } else {
-                online.delete(email);
-                io.emit('user:offline', email);
+                online.delete(userId);
+                io.emit('user:offline', publicUser());
             }
         });
     });
@@ -80,4 +92,11 @@ const initSocket = (server) => {
 
 const getIO = () => io;
 
-module.exports = { initSocket, getIO };
+function updateSocketUsername(email, username) {
+    for (const id of io?.sockets.adapter.rooms.get(`user:${email}`) ?? []) {
+        const socket = io.sockets.sockets.get(id);
+        if (socket) socket.data.user.username = username;
+    }
+}
+
+module.exports = { initSocket, getIO, updateSocketUsername };

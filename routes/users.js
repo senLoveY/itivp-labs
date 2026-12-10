@@ -8,10 +8,13 @@ const multer = require('multer');
 const { pipeline } = require('node:stream/promises');
 const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
 
-const uploadAvatar = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 2 } }).single('avatar');
+const { normalizeUsername, validUsername, reservedUsername, usernameError } = require('../utils/username');
+const { updateSocketUsername } = require('../socket');
+
+const uploadAvatar = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3 } }).single('avatar');
 
 function publicProfile(user) {
-    return { email: user.email, status: user.status, hasAvatar: Boolean(user.avatar) };
+    return { username: user.username, status: user.status, hasAvatar: Boolean(user.avatar) };
 }
 
 // данные текущего пользователя: профиль и статистика
@@ -36,7 +39,7 @@ const router = express.Router();
 router.get('/profile', verifyToken, async (req, res) => {
     const user = await User.findByPk(req.user.id);
     if (!user) return res.sendStatus(404);
-    res.json({ user: { id: user.id, role: user.role, ...publicProfile(user) } });
+    res.json({ user: { id: user.id, email: user.email, role: user.role, ...publicProfile(user) } });
 });
 
 /**
@@ -69,16 +72,18 @@ router.get('/profile/preferences-key', verifyToken, isNotBanned, (req, res) => {
 });
 
 router.get('/users/profile', async (req, res) => {
-    if (typeof req.query.email !== 'string') return res.sendStatus(400);
-    const user = await User.findOne({ where: { email: req.query.email }, attributes: ['email', 'status', 'avatar'] });
+    const username = normalizeUsername(req.query.username);
+    if (!validUsername(username)) return res.sendStatus(404);
+    const user = await User.findOne({ where: { username }, attributes: ['username', 'status', 'avatar'] });
     if (!user) return res.sendStatus(404);
     res.json(publicProfile(user));
 });
 
 router.get('/users/avatar', async (req, res, next) => {
     try {
-        if (typeof req.query.email !== 'string') return res.sendStatus(400);
-        const user = await User.findOne({ where: { email: req.query.email }, attributes: ['avatar'] });
+        const username = normalizeUsername(req.query.username);
+        if (!validUsername(username)) return res.sendStatus(404);
+        const user = await User.findOne({ where: { username }, attributes: ['avatar'] });
         if (!user?.avatar) return res.sendStatus(404);
         const object = await readImage(user.avatar);
         res.set('Cache-Control', 'no-store');
@@ -98,13 +103,16 @@ router.patch('/profile', verifyToken, isNotBanned, (req, res, next) => {
         res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'Фото должно весить не больше 10 МБ.' : 'Выбери одно фото.' });
     });
 }, async (req, res, next) => {
-    const { status, removeAvatar } = req.body ?? {};
+    const { status, removeAvatar, username: input } = req.body ?? {};
+    const username = input === undefined ? undefined : normalizeUsername(input);
+    if (username !== undefined && !validUsername(username)) return res.status(400).json({ error: usernameError });
     if (typeof status !== 'string' || status.trim().length > 120 || (req.file && removeAvatar === 'true')) {
         return res.status(400).json({ error: 'Статус должен содержать не больше 120 символов. Выбери одно действие для фото.' });
     }
     let newAvatar;
     let oldAvatar;
     let profile;
+    let renamed = false;
     try {
         if (req.file) {
             let prepared;
@@ -120,6 +128,11 @@ router.patch('/profile', verifyToken, isNotBanned, (req, res, next) => {
             const user = await User.findByPk(req.user.id, { transaction, lock: transaction.LOCK.UPDATE });
             if (!user) return null;
             const changes = { status: status.trim() };
+            if (username !== undefined && username !== user.username) {
+                if (reservedUsername(username)) return { error: 'Этот ник зарезервирован.' };
+                changes.username = username;
+                renamed = true;
+            }
             if (newAvatar || removeAvatar === 'true') {
                 oldAvatar = user.avatar;
                 changes.avatar = newAvatar ?? null;
@@ -129,13 +142,21 @@ router.patch('/profile', verifyToken, isNotBanned, (req, res, next) => {
         });
     } catch (error) {
         await removeImage(newAvatar);
+        if (error.name === 'SequelizeUniqueConstraintError') {
+            return res.status(400).json({ error: 'Этот ник уже занят.' });
+        }
         return next(error);
+    }
+    if (profile?.error) {
+        await removeImage(newAvatar);
+        return res.status(400).json(profile);
     }
     if (!profile) {
         await removeImage(newAvatar);
         return res.sendStatus(404);
     }
     await removeImage(oldAvatar);
+    if (renamed) updateSocketUsername(req.account.email, profile.username);
     res.json(profile);
 });
 

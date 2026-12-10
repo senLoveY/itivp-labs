@@ -4,6 +4,8 @@ const { User, LoginLog } = require('../models');
 const { verifyToken } = require('../middleware/auth');
 const { hashPassword, verifyPassword, isLegacyHash, normalizeEmail, isPasswordComplex } = require('../utils/password');
 
+const { normalizeUsername, validUsername, reservedUsername, usernameError } = require('../utils/username');
+
 const validEmail = email => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const router = express.Router();
@@ -23,11 +25,15 @@ const router = express.Router();
  *             type: object
  *             required:
  *               - email
+ *               - username
  *               - password
  *             properties:
  *               email:
  *                 type: string
  *                 example: user@mail.com
+ *               username:
+ *                 type: string
+ *                 example: pavel
  *               password:
  *                 type: string
  *                 description: 8 to 72 chars, uppercase, lowercase, number, and special character (@$!%*?&)
@@ -44,6 +50,9 @@ router.post('/register', async (req, res) => {
     try {
         const { password } = req.body ?? {};
         const email = normalizeEmail(req.body?.email);
+        const username = normalizeUsername(req.body?.username);
+        if (!validUsername(username)) return res.status(400).json({ error: usernameError });
+        if (reservedUsername(username)) return res.status(400).json({ error: "Этот ник зарезервирован." });
         if (!validEmail(email)) return res.status(400).json({ error: "Invalid email" });
 
         const existingUser = await User.findOne({ where: { email } });
@@ -61,12 +70,17 @@ router.post('/register', async (req, res) => {
 
         const newUser = await User.create({
             email,
+            username,
             passwordHash,
             role: 'user'
         });
 
         res.status(201).json({ message: "User successfully registered", userId: newUser.id });
     } catch (error) {
+        if (error.name === 'SequelizeUniqueConstraintError') {
+            const message = error.fields?.username ? 'Этот ник уже занят.' : 'User with this email already exists';
+            return res.status(400).json({ error: message });
+        }
         res.status(500).json({ error: "Server error during registration" });
     }
 });

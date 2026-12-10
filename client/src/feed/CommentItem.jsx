@@ -1,3 +1,4 @@
+import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useId, useState } from 'react';
 import {
@@ -26,11 +27,11 @@ function CommentHeader({ author, createdAt, edited, onAuthorClick }) {
   const { t } = usePreferences();
   return (
     <>
-      <button type="button" className="thread-avatar" onClick={() => onAuthorClick(author)} aria-label={`${t('Профиль:')} ${author}`}>
-        <UserAvatar email={author} as="span" />
+      <button type="button" className="thread-avatar" onClick={() => onAuthorClick(author)} aria-label={`${t('Профиль:')} ${displayUsername(author, t)}`}>
+        <UserAvatar username={author} as="span" />
       </button>
       <div className="comment-top">
-        <button type="button" className="thread-author" onClick={() => onAuthorClick(author)}>{author}</button>
+        <button type="button" className="thread-author" onClick={() => onAuthorClick(author)}>{displayUsername(author, t)}</button>
         <PostTime value={createdAt} />
         {edited && <span className="hint">{t('· изменено')}</span>}
       </div>
@@ -53,12 +54,12 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const canChange = comment.author === user?.email || user?.role === 'admin';
+  const canChange = comment.authorId === user?.id || user?.role === 'admin';
   const limit = repliesLimit ?? INITIAL_REPLIES;
   const replies = expanded ? comment.replies : comment.replies.slice(0, limit);
   const canToggle = comment.replies.length > limit;
   const hiddenReplies = comment.replies.length - replies.length;
-  const liked = comment.likedBy?.includes(user?.email);
+  const liked = comment.likedBy?.includes(user?.id);
 
   async function run(request, onSuccess, failText) {
     setBusy(true);
@@ -200,9 +201,9 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
       {replies.length > 0 && (
         <div className="replies" id={threadId}>
           {replies.map(reply => {
-            const liked = reply.likedBy?.includes(user?.email);
-            const canEditReply = reply.author === user?.email || user?.role === 'admin';
-            const canDelete = reply.author === user?.email || canChange;
+            const liked = reply.likedBy?.includes(user?.id);
+            const canEditReply = reply.authorId === user?.id || user?.role === 'admin';
+            const canDelete = reply.authorId === user?.id || canChange;
 
             if (reply._id === editingReplyId) {
               return (
@@ -229,7 +230,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
                 <p className="comment-text">
                   {reply.replyTo && (
                     <span className="mention author-link" onClick={() => onAuthorClick(reply.replyTo)}>
-                      @{reply.replyTo}
+                      {displayUsername(reply.replyTo, t)}
                     </span>
                   )}
                   {reply.text}
@@ -269,7 +270,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         <form key={replyTo} className="comment-form reply-form" onSubmit={sendReply}>
           <input
             type="text"
-            placeholder={`${t('Ответ для')} ${replyTo || comment.author}`}
+            placeholder={`${t('Ответ для')} ${displayUsername(replyTo || comment.author, t)}`}
             value={replyText}
             onChange={e => setReplyText(e.target.value)}
             maxLength={280}

@@ -39,6 +39,7 @@ const isNotBanned = async (req, res, next) => {
             });
         }
 
+        req.account = user;
         next();
     } catch (error) {
         console.error("Ban check error:", error);

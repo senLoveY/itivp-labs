@@ -1,3 +1,4 @@
+import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
@@ -81,8 +82,8 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
         <div className="modal-body">
           <fieldset className="modal-fields edit-post-fields" disabled={saving} aria-label={t('Текст и теги')}>
             <div className="modal-author">
-              <UserAvatar email={tweet.author} aria-hidden="true" />
-              <b>{tweet.author}</b>
+              <UserAvatar username={tweet.author} aria-hidden="true" />
+              <b>{displayUsername(tweet.author, t)}</b>
             </div>
             <textarea ref={textField} aria-label={t('Текст публикации')} placeholder={t('Что нового?')}
               rows={4} maxLength={280} value={text} onChange={e => setText(e.target.value)}

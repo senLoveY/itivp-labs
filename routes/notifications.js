@@ -1,3 +1,4 @@
+const { publicNotifications } = require('../utils/publicIdentity');
 const express = require('express');
 const Notification = require('../mongo-models/Notification');
 const { verifyToken } = require('../middleware/auth');
@@ -27,7 +28,7 @@ router.get('/', verifyToken, async (req, res) => {
             Notification.countDocuments({ to, read: false })
         ]);
 
-        res.status(200).json({ unread, notifications });
+        res.status(200).json({ unread, notifications: await publicNotifications(notifications) });
     } catch (error) {
         console.error(error);
         res.status(500).json({ error: "Database error while fetching notifications" });

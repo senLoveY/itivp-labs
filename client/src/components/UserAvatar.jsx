@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { avatarURL } from '../api';
 
-export default function UserAvatar({ email, version, className = '', as: Element = 'div', children, ...props }) {
+export default function UserAvatar({ username, version, className = '', as: Element = 'div', children, ...props }) {
   const [failedURL, setFailedURL] = useState('');
-  const url = email ? avatarURL(email, version) : '';
+  const url = username ? avatarURL(username, version) : '';
 
   return (
     <Element className={`avatar ${className}`} {...props}>
       {url && failedURL !== url ? (
         <img src={url} alt="" loading="lazy" onError={() => setFailedURL(url)} />
-      ) : email?.[0]?.toUpperCase()}
+      ) : username?.[0]?.toUpperCase()}
       {children}
     </Element>
   );

@@ -1,4 +1,11 @@
-const PREFIX = 'tweets-cache:';
+const PREFIX = 'tweets-cache-v2:';
+
+export function clearLegacyCache() {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('tweets-cache:')) localStorage.removeItem(key);
+  }
+  localStorage.removeItem('email');
+}
 const LIFETIME = 60 * 1000; // кэш живёт 60 секунд
 
 export function getCache(key) {

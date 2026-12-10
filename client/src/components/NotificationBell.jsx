@@ -1,3 +1,4 @@
+import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { fetchNotificationsAPI, readNotificationsAPI } from '../api';
@@ -11,7 +12,7 @@ const TITLES = {
 };
 
 function notificationText(n, t) {
-  return `${t(TITLES[n.type] ?? n.type)} ${t('от')} ${n.from}`;
+  return `${t(TITLES[n.type] ?? n.type)} ${t('от')} ${displayUsername(n.from, t)}`;
 }
 
 function NotificationBell({ onToast }) {
@@ -106,7 +107,7 @@ function NotificationBell({ onToast }) {
           {items.map(n => (
             <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
               <div>
-                <b>{t(TITLES[n.type] ?? n.type)}</b> {t('от')} {n.from}
+                <b>{t(TITLES[n.type] ?? n.type)}</b> {t('от')} {displayUsername(n.from, t)}
               </div>
               {n.text && <div className="bell-text">«{n.text}»</div>}
               <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>

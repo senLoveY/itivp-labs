@@ -5,10 +5,11 @@ import useObjectURLs from '../hooks/useObjectURLs';
 import UserAvatar from '../components/UserAvatar';
 import AvatarEditor, { CameraIcon } from './AvatarEditor';
 
-export default function MyProfilePage({ version, onSaved }) {
+export default function MyProfilePage({ version, onLoaded, onSaved }) {
   const { t } = usePreferences();
   const [profile, setProfile] = useState(null);
   const [status, setStatus] = useState('');
+  const [username, setUsername] = useState('');
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
   const { createURL, releaseURL } = useObjectURLs();
@@ -22,13 +23,16 @@ export default function MyProfilePage({ version, onSaved }) {
   useEffect(() => {
     const controller = new AbortController();
     fetchMyProfileAPI(controller.signal).then(({ data }) => {
+      if (controller.signal.aborted) return;
       setProfile(data.user);
       setStatus(data.user.status);
+      setUsername(data.user.username);
+      onLoaded(data.user.username);
     }).catch(() => {
       if (!controller.signal.aborted) setError('Не удалось загрузить профиль.');
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, onLoaded]);
 
   function clearPhotoDraft() {
     releaseURL(preview);
@@ -38,6 +42,7 @@ export default function MyProfilePage({ version, onSaved }) {
 
   function reset() {
     setStatus(profile.status);
+    setUsername(profile.username);
     clearPhotoDraft();
     setRemove(false);
     setError('');
@@ -51,16 +56,18 @@ export default function MyProfilePage({ version, onSaved }) {
     setError('');
     const data = new FormData();
     data.set('status', status);
+    data.set('username', username);
     if (file) data.set('avatar', file);
     else if (remove) data.set('removeAvatar', 'true');
     try {
       const result = await saveProfileAPI(data);
       setProfile(result.data);
       setStatus(result.data.status);
+      setUsername(result.data.username);
       clearPhotoDraft();
       setRemove(false);
       setEditing(false);
-      onSaved();
+      onSaved(result.data);
     } catch (err) {
       setError(err.response?.data?.error || t('Не удалось сохранить профиль.'));
     } finally {
@@ -81,8 +88,8 @@ export default function MyProfilePage({ version, onSaved }) {
     <button type="button" className="profile-avatar-button" aria-label={t('Изменить фото профиля')}
       title={t('Изменить фото профиля')} disabled={saving} onClick={() => setPhotoEditor(true)}>
       {file && preview ? <span className="avatar avatar-big"><img src={preview} alt="" /></span>
-        : remove ? <span className="avatar avatar-big">{profile.email[0]?.toUpperCase()}</span>
-        : <UserAvatar email={profile.email} version={version} className="avatar-big" as="span" />}
+        : remove ? <span className="avatar avatar-big">{profile.username[0]?.toUpperCase()}</span>
+        : <UserAvatar username={profile.username} version={version} className="avatar-big" as="span" />}
       <span className="profile-avatar-overlay"><CameraIcon /></span>
     </button>
   );
@@ -104,6 +111,12 @@ export default function MyProfilePage({ version, onSaved }) {
             }}>{file ? t('Убрать выбранное фото') : t('Удалить аватарку')}</button>}
           </div>
           <label>
+            {t('Ник')}
+            <input name="username" value={username} minLength={3} maxLength={24}
+              pattern="[A-Za-z0-9_]{3,24}" required disabled={saving}
+              onChange={event => setUsername(event.target.value)} />
+          </label>
+          <label>
             {t('Статус')}
             <input value={status} maxLength={120} disabled={saving} onChange={e => setStatus(e.target.value)} />
           </label>
@@ -119,7 +132,7 @@ export default function MyProfilePage({ version, onSaved }) {
           <div className="profile-info">
             {avatarButton}
             <div>
-              <b>{profile.email}</b>
+              <b>@{profile.username}</b>
               <p className="profile-status">{profile.status || t('Статус не указан')}</p>
             </div>
           </div>
@@ -127,7 +140,7 @@ export default function MyProfilePage({ version, onSaved }) {
         </>
       )}
       {photoEditor && <AvatarEditor
-        initialURL={file ? preview : profile.hasAvatar && !remove ? avatarURL(profile.email, version) : ''}
+        initialURL={file ? preview : profile.hasAvatar && !remove ? avatarURL(profile.username, version) : ''}
         onClose={() => setPhotoEditor(false)}
         onApply={image => {
           setPhotoEditor(false);

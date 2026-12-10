@@ -704,7 +704,11 @@ a {
   cursor: pointer;
 }
 
-b.author-link:hover,
+a.author-link {
+  text-decoration: none;
+}
+
+a.author-link:hover,
 .mention.author-link:hover {
   text-decoration: underline;
 }

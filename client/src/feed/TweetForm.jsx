@@ -9,9 +9,8 @@ import { moveItem } from './moveItem';
 import TagInput from './TagInput';
 import { collectTags } from './tags';
 
-function TweetForm({ sending, onAdd }) {
+function TweetForm({ username, sending, onAdd }) {
   const { t } = usePreferences();
-  const email = localStorage.getItem('email') || '';
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const [tags, setTags] = useState([]);
@@ -111,7 +110,7 @@ function TweetForm({ sending, onAdd }) {
   return (
     <>
       <div className="compose-row" onClick={() => !sending && setOpen(true)}>
-        <UserAvatar email={email} />
+        <UserAvatar username={username} />
         <span className="compose-placeholder">{t('Что нового?')}</span>
         <button type="button" className="btn-outline" disabled={sending}>
           {sending ? t('Отправка...') : t('Опубликовать')}
@@ -159,8 +158,8 @@ function TweetForm({ sending, onAdd }) {
           <div className="modal-body">
             <div className="modal-fields">
               <div className="modal-author">
-                <UserAvatar email={email} aria-hidden="true" />
-                <b>{email}</b>
+                <UserAvatar username={username} aria-hidden="true" />
+                <b>{username && '@' + username}</b>
               </div>
               <textarea
                 ref={textField}
