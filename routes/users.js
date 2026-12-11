@@ -1,5 +1,6 @@
 const express = require('express');
 const { createHmac } = require('node:crypto');
+const { Op } = require('sequelize');
 const { Tweet, User, Follow, Mute, sequelize } = require('../models');
 const Comment = require('../mongo-models/Comment');
 const { verifyToken, isNotBanned, getUserFromToken } = require('../middleware/auth');
@@ -234,9 +235,20 @@ router.patch('/profile', verifyToken, isNotBanned, (req, res, next) => {
  *     tags: [Tweets]
  *     security:
  *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: days
+ *         schema: { type: integer, enum: [7, 30] }
+ *         description: Include posts published in the last 7 or 30 days. Omit for all time.
+ *       - in: query
+ *         name: discussionLimit
+ *         schema: { type: integer, minimum: 1, maximum: 50, default: 5 }
+ *         description: Maximum number of posts in the discussion ranking.
  *     responses:
  *       200:
- *         description: Returns { totals, tweets, tags, discussed }. tweets are sorted by likes, tags contain posts, likes and average likes per post, discussed is top 5 tweets by comments from MongoDB (null if MongoDB is unavailable)
+ *         description: Returns totals, posts sorted by likes, tag statistics, and the discussion ranking (null if MongoDB is unavailable).
+ *       400:
+ *         description: Invalid period or discussion limit
  *       401:
  *         description: Token not provided
  *       403:
@@ -245,11 +257,23 @@ router.patch('/profile', verifyToken, isNotBanned, (req, res, next) => {
  *         description: Database error while calculating statistics
  */
 router.get('/stats/me', verifyToken, async (req, res) => {
+    const { days, discussionLimit = '5' } = req.query;
+    if (days !== undefined && days !== '7' && days !== '30') {
+        return res.status(400).json({ error: 'Invalid statistics period' });
+    }
+    if (typeof discussionLimit !== 'string' || !/^(?:[1-9]|[1-4]\d|50)$/.test(discussionLimit)) {
+        return res.status(400).json({ error: 'Invalid discussion ranking limit' });
+    }
+
     try {
+        const where = { author: req.user.email };
+        if (days) {
+            where.createdAt = { [Op.gte]: new Date(Date.now() - Number(days) * 86_400_000) };
+        }
         const tweets = await Tweet.findAll({
-            where: { author: req.user.email },
+            where,
             attributes: ['id', 'content', 'likesCount', 'hashtags', 'createdAt'],
-            order: [['likesCount', 'DESC'], ['createdAt', 'DESC']]
+            order: [['likesCount', 'DESC'], ['createdAt', 'DESC'], ['id', 'DESC']]
         });
 
         const tagMap = {};
@@ -269,9 +293,10 @@ router.get('/stats/me', verifyToken, async (req, res) => {
         // посты берутся из PostgreSQL, а комментарии к ним считаются агрегацией в MongoDB
         let discussed = null;
         try {
-            const top = await Comment.topByTweets(tweets.map(t => t.id));
+            const tweetsById = new Map(tweets.map(tweet => [tweet.id, tweet]));
+            const top = await Comment.topByTweets([...tweetsById.keys()], Number(discussionLimit));
             discussed = top.map(row => {
-                const tweet = tweets.find(t => t.id === row._id);
+                const tweet = tweetsById.get(row._id);
                 return { id: row._id, content: tweet.content, comments: row.comments, replies: row.replies, total: row.total };
             });
         } catch (error) {

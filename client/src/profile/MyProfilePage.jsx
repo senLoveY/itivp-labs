@@ -119,8 +119,8 @@ export default function MyProfilePage({ version, onLoaded, onSaved }) {
           <label>
             {t('Статус')}
             <input value={status} maxLength={120} disabled={saving} onChange={e => setStatus(e.target.value)} />
+            <span className="hint profile-status-count">{status.length}/120</span>
           </label>
-          <span className="hint">{status.length}/120</span>
           {error && <p className="error" role="alert">{t(error)}</p>}
           <div>
             <button type="submit" className="btn-main" disabled={saving}>{saving ? t('Сохранение…') : t('Сохранить')}</button>
@@ -132,7 +132,7 @@ export default function MyProfilePage({ version, onLoaded, onSaved }) {
           <div className="profile-info">
             {avatarButton}
             <div>
-              <b>@{profile.username}</b>
+              <b className="profile-name">@{profile.username}</b>
               <p className="profile-status">{profile.status || t('Статус не указан')}</p>
             </div>
           </div>

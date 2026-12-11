@@ -1,128 +1,87 @@
-import { usePreferences } from '../preferences/context';
 import { useState } from 'react';
-import { banUserAPI, unbanUserAPI, changeRoleAPI, getCurrentUser } from '../api';
-import Loader from '../components/Loader';
+import { Link } from 'react-router-dom';
+import { fetchUsersAPI } from '../api';
+import UserAvatar from '../components/UserAvatar';
+import { usePreferences } from '../preferences/context';
+import { AdminListState, AdminPager, AdminSearch } from './AdminControls';
+import UserActionsDialog from './UserActionsDialog';
+import useAdminList from './useAdminList';
 
-function UsersTab({ users, loading, error, onReload, onNotice }) {
+const filters = { role: ['user', 'admin'], status: ['active', 'banned'] };
+
+export default function UsersTab({ userId, onToast }) {
   const { t, language } = usePreferences();
-  const me = getCurrentUser();
-  const [search, setSearch] = useState('');
-
-  function errorText(err) {
-    return err.response?.data?.error || t('сервер недоступен');
-  }
-
-  async function runAction(request, message) {
-    try {
-      await request();
-      onNotice(message);
-      onReload();
-    } catch (err) {
-      onNotice(t('Ошибка:') + ' ' + errorText(err));
-    }
-  }
-
-  function ban(user) {
-    const reason = window.prompt(`${t('Причина бана для')} ${user.email}:`);
-    if (reason === null) return;
-    runAction(() => banUserAPI(user.id, reason.trim() || t('Причина не указана')), `${user.email} ${t('забанен')}`);
-  }
-
-  function unban(user) {
-    runAction(() => unbanUserAPI(user.id), `${user.email} ${t('разбанен')}`);
-  }
-
-  function toggleRole(user) {
-    const role = user.role === 'admin' ? 'user' : 'admin';
-    runAction(() => changeRoleAPI(user.id, role), `${user.email} ${t('теперь')} ${role}`);
-  }
-
-  const shownUsers = users.filter(u => u.email.toLowerCase().includes(search.toLowerCase()));
+  const { data, loading, error, search, page, filter, change, refresh } = useAdminList(fetchUsersAPI, filters);
+  const [selected, setSelected] = useState(null);
+  const date = new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric' });
+  const users = data?.users ?? [];
 
   return (
-    <>
-      <div className="search">
-        <input
-          type="text"
-          placeholder={t('Поиск по email')}
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-        <p className="hint">{t('Найдено:')} {shownUsers.length}</p>
+    <section className="admin-card admin-records" aria-label={t('Пользователи')}>
+      <div className="admin-toolbar">
+        <AdminSearch label={t('Поиск по нику или email')} placeholder={t('Ник или email')} value={search} onChange={value => change('q', value)} />
+        <select aria-label={t('Роль')} value={filter('role')} onChange={event => change('role', event.target.value)}>
+          <option value="">{t('Все роли')}</option>
+          <option value="user">{t('Пользователь')}</option>
+          <option value="admin">{t('Администратор')}</option>
+        </select>
+        <select aria-label={t('Статус')} value={filter('status')} onChange={event => change('status', event.target.value)}>
+          <option value="">{t('Все статусы')}</option>
+          <option value="active">{t('Активные')}</option>
+          <option value="banned">{t('Заблокированные')}</option>
+        </select>
       </div>
-
-      {loading && <Loader />}
-
-      {error && (
-        <div className="message">
-          <p className="error">{t('Не удалось загрузить пользователей:')} {t(error)}</p>
-          <button className="btn-main" onClick={onReload}>{t('Повторить')}</button>
-        </div>
-      )}
-
-      {!loading && !error && shownUsers.length === 0 && (
-        <p className="hint message">{t('Ничего не найдено')}</p>
-      )}
-
-      {!loading && !error && shownUsers.length > 0 && (
-        <div className="admin-scroll">
-          <table className="admin-table">
+      <div className="admin-record-area" aria-busy={loading}>
+        {(!data || error || !users.length) && <AdminListState loading={loading} error={error} empty={!users.length} retry={refresh} />}
+        {!error && users.length > 0 && (
+          <table className="admin-table admin-users-table" inert={loading}>
+            <colgroup><col /><col /><col /><col /><col /></colgroup>
             <thead>
-              <tr>
-                <th>ID</th>
-                <th>Email</th>
-                <th>{t('Роль')}</th>
-                <th>{t('Статус')}</th>
-                <th>{t('Регистрация')}</th>
-                <th className="right">{t('Действия')}</th>
-              </tr>
+              <tr><th scope="col">{t('Пользователь')}</th><th scope="col">{t('Роль')}</th><th scope="col">{t('Статус')}</th>
+                <th scope="col">{t('Регистрация')}</th><th scope="col">{t('Действия')}</th></tr>
             </thead>
             <tbody>
-              {shownUsers.map(user => (
+              {users.map(user => (
                 <tr key={user.id}>
-                  <td>{user.id}</td>
-                  <td>{user.email}</td>
-                  <td>
-                    <span className={user.role === 'admin' ? 'pill pill-dark' : 'pill'}>
-                      {user.role === 'admin' ? t('админ') : t('пользователь')}
-                    </span>
-                  </td>
-                  <td>
-                    {user.isBanned ? (
-                      <>
-                        <span className="pill pill-red">{t('забанен')}</span>
-                        <div className="hint">{user.banReason}</div>
-                      </>
-                    ) : (
-                      <span className="pill">{t('активен')}</span>
-                    )}
-                  </td>
-                  <td>{new Date(user.createdAt).toLocaleDateString(language)}</td>
-                  <td>
-                    {user.id === me?.id ? (
-                      <div className="hint right">{t('это вы')}</div>
-                    ) : (
-                      <div className="admin-actions">
-                        <div>
-                          {user.isBanned && <button onClick={() => unban(user)}>{t('Разбанить')}</button>}
-                          {!user.isBanned && user.role !== 'admin' && (
-                            <button className="btn-danger" onClick={() => ban(user)}>{t('Забанить')}</button>
-                          )}
-                        </div>
-                        <button onClick={() => toggleRole(user)}>
-                          {user.role === 'admin' ? t('Снять админа') : t('Сделать админом')}
-                        </button>
+                  <td className="admin-person-cell">
+                    <div className="admin-person">
+                      <UserAvatar username={user.username} hasAvatar={user.hasAvatar} as="span" aria-hidden="true" />
+                      <div className="admin-person-text">
+                        <Link to={'/users/' + encodeURIComponent(user.username)}>@{user.username}</Link>
+                        <span className="hint" title={user.email}>{user.email}</span>
                       </div>
+                    </div>
+                  </td>
+                  <td className="admin-field" data-label={t('Роль')}>
+                    <span className={user.role === 'admin' ? 'pill pill-dark' : 'pill'}>{t(user.role === 'admin' ? 'Администратор' : 'Пользователь')}</span>
+                  </td>
+                  <td className="admin-field" data-label={t('Статус')}>
+                    <span className={user.isBanned ? 'pill pill-red' : 'pill'}>{t(user.isBanned ? 'Заблокирован' : 'Активен')}</span>
+                  </td>
+                  <td className="admin-field" data-label={t('Регистрация')}>
+                    <time dateTime={user.createdAt}>{date.format(new Date(user.createdAt))}</time>
+                  </td>
+                  <td className="admin-action-cell">
+                    {user.id === userId ? <span className="hint">{t('Это вы')}</span> : (
+                      <button type="button" className="admin-button admin-user-action" aria-haspopup="dialog"
+                        aria-label={t('Действия') + ' · @' + user.username} title={t('Действия')}
+                        onClick={() => setSelected(user)}>
+                        <span aria-hidden="true">⋯</span>
+                      </button>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-      )}
-    </>
+        )}
+      </div>
+      <AdminPager page={page} pages={data?.pages} total={data?.total} loading={loading}
+        onPageChange={value => change('page', value)} />
+      {selected && <UserActionsDialog account={selected} onClose={() => setSelected(null)} onSaved={message => {
+        onToast(message);
+        refresh();
+      }} />}
+    </section>
   );
 }
-
-export default UsersTab;

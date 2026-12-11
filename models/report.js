@@ -2,6 +2,8 @@ module.exports = (sequelize, DataTypes) => {
   const Report = sequelize.define('Report', {
     reporterId: DataTypes.INTEGER,
     moderatorId: DataTypes.INTEGER,
+    moderatorUsername: DataTypes.STRING(24),
+    resolutionNote: DataTypes.STRING(280),
     targetType: DataTypes.STRING(10),
     targetId: DataTypes.STRING(24),
     tweetId: DataTypes.INTEGER,

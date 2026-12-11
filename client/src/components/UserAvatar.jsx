@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { avatarURL } from '../api';
 
-export default function UserAvatar({ username, version, className = '', as: Element = 'div', children, ...props }) {
+export default function UserAvatar({ username, version, hasAvatar = true, className = '', as: Element = 'div', children, ...props }) {
   const [failedURL, setFailedURL] = useState('');
-  const url = username ? avatarURL(username, version) : '';
+  const url = username && hasAvatar ? avatarURL(username, version) : '';
 
   return (
     <Element className={`avatar ${className}`} {...props}>

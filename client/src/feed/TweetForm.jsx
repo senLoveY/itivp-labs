@@ -1,6 +1,7 @@
 import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
+import { TrashIcon } from '../components/Icons';
 import useObjectURLs from '../hooks/useObjectURLs';
 import UserAvatar from '../components/UserAvatar';
 
@@ -8,13 +9,20 @@ import SortablePostImages from './SortablePostImages';
 import { moveItem } from './moveItem';
 import TagInput from './TagInput';
 import { collectTags } from './tags';
+import usePostDraft from './usePostDraft';
+
+const POST_LIMIT = 280;
+const DRAFT_LIMIT = 2000;
 
 function TweetForm({ username, sending, onAdd }) {
   const { t } = usePreferences();
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [tags, setTags] = useState([]);
-  const [tagDraft, setTagDraft] = useState('');
+  const { draft, update, clear, ready, storageError } = usePostDraft();
+  const { text, tags, tagDraft } = draft;
+  const hasDraft = Boolean(text || tags.length || tagDraft);
+  const publishing = useRef(false);
+  const overLimit = text.length > POST_LIMIT;
+  const canPublish = Boolean(text.trim()) && !overLimit && !sending;
   const [attachments, setAttachments] = useState([]);
   const { createURL, releaseURL } = useObjectURLs();
   const [imageError, setImageError] = useState('');
@@ -22,6 +30,7 @@ function TweetForm({ username, sending, onAdd }) {
   const composer = useRef(null);
   const textField = useRef(null);
   const titleId = useId();
+  const limitHintId = useId();
   const dragDepth = useRef(0);
   const [draggingImage, setDraggingImage] = useState(false);
 
@@ -78,46 +87,46 @@ function TweetForm({ username, sending, onAdd }) {
     setOpen(false);
   }
 
+  function discardDraft(expected) {
+    clear(expected);
+    attachments.forEach(({ url }) => releaseURL(url));
+    setAttachments([]);
+    setImageError('');
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!text.trim() || sending) return;
+    if (!canPublish || publishing.current) return;
 
-    const content = text.trim();
+    publishing.current = true;
     const hashtags = collectTags(tags, tagDraft);
     setOpen(false);
-    setText('');
-    setTags([]);
-    setTagDraft('');
-
-    const ok = await onAdd(content, hashtags, attachments.map(({ file }) => file));
-    if (!ok) {
-      setText(content);
-      setTags(hashtags);
-      setOpen(true);
-    } else {
-      attachments.forEach(({ url }) => releaseURL(url));
-      setAttachments([]);
-      setImageError('');
+    try {
+      const ok = await onAdd(text.trim(), hashtags, attachments.map(({ file }) => file));
+      if (ok) discardDraft(draft);
+      else setOpen(true);
+    } finally {
+      publishing.current = false;
     }
   }
 
   function handleKeyDown(e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (canPublish && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       handleSubmit(e);
     }
   }
 
   return (
     <>
-      <div className="compose-row" onClick={() => !sending && setOpen(true)}>
+      <div className="compose-row" onClick={() => ready && !sending && setOpen(true)}>
         <UserAvatar username={username} />
-        <span className="compose-placeholder">{t('Что нового?')}</span>
-        <button type="button" className="btn-outline" disabled={sending}>
-          {sending ? t('Отправка...') : t('Опубликовать')}
+        <span className="compose-placeholder">{t(hasDraft ? 'Продолжить черновик' : 'Что нового?')}</span>
+        <button type="button" className="btn-outline" disabled={sending || !ready}>
+          {sending ? t('Отправка...') : t(hasDraft ? 'Открыть' : 'Опубликовать')}
         </button>
       </div>
 
-      <dialog ref={composer} className="composer-dialog" aria-labelledby={titleId}
+      <dialog ref={composer} className="composer-dialog new-post-dialog" aria-labelledby={titleId}
         onCancel={e => {
           e.preventDefault();
           closeComposer();
@@ -151,8 +160,17 @@ function TweetForm({ username, sending, onAdd }) {
           }}>
           <div className="modal-head">
             <h2 id={titleId}>{t('Новая публикация')}</h2>
-            <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть окно')}
-              onClick={closeComposer}><CloseIcon /></button>
+            <div className="composer-tools">
+              <button type="button" className="attachment-button" disabled={!hasDraft && !attachments.length}
+                aria-label={t('Удалить черновик')} title={t('Удалить черновик')} onClick={() => {
+                  discardDraft();
+                  textField.current?.focus();
+                }}>
+                <TrashIcon width="18" height="18" aria-hidden="true" />
+              </button>
+              <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть окно')}
+                onClick={closeComposer}><CloseIcon /></button>
+            </div>
           </div>
 
           <div className="modal-body">
@@ -164,14 +182,20 @@ function TweetForm({ username, sending, onAdd }) {
               <textarea
                 ref={textField}
                 aria-label={t('Текст публикации')}
+                aria-describedby={overLimit ? limitHintId : undefined}
                 placeholder={t('Что нового?')}
                 value={text}
-                onChange={e => setText(e.target.value)}
+                onChange={e => update({ text: e.target.value })}
                 onKeyDown={handleKeyDown}
                 rows={4}
-                maxLength={280}
+                maxLength={DRAFT_LIMIT}
               />
-              <TagInput tags={tags} draft={tagDraft} onChange={setTags} onDraftChange={setTagDraft} />
+              {overLimit && <span id={limitHintId} className="visually-hidden">
+                {t('Перед публикацией сократите черновик до 280 символов.')}
+              </span>}
+              <TagInput tags={tags} draft={tagDraft}
+                onChange={tags => update({ tags })} onDraftChange={tagDraft => update({ tagDraft })} />
+              {storageError && <p className="hint" role="status">{t('Не удалось сохранить черновик в браузере.')}</p>}
               {imageError && <p className="error" role="alert">{imageError}</p>}
               <SortablePostImages
                 items={attachments.map(({ file, url }) => ({ id: url, src: url, alt: file.name }))}
@@ -187,24 +211,27 @@ function TweetForm({ username, sending, onAdd }) {
 
           {draggingImage && <div className="modal-drop-hint">{t('Отпусти изображения, чтобы прикрепить')}</div>}
           <div className="modal-foot">
-            <div className="post-image-picker">
-              <input ref={imagePicker} type="file" hidden multiple
-                accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectImages} />
-              <button type="button" className="attachment-button"
-                aria-label={t('Прикрепить фото')}
-                title={t('Прикрепить фото (до 4, по 10 МБ)')}
-                disabled={attachments.length >= 4}
-                onClick={() => imagePicker.current.click()}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                  strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                  <path d="M21 11.5 12 20.5a5 5 0 0 1-7.1-7.1l9.4-9.4a3.5 3.5 0 0 1 5 5l-9.4 9.4a2 2 0 0 1-2.8-2.8l8.5-8.5" />
-                </svg>
-              </button>
+            <div className="composer-tools">
+              <div className="post-image-picker">
+                <input ref={imagePicker} type="file" hidden multiple
+                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectImages} />
+                <button type="button" className="attachment-button"
+                  aria-label={t('Прикрепить фото')}
+                  title={t('Прикрепить фото (до 4, по 10 МБ)')}
+                  disabled={attachments.length >= 4}
+                  onClick={() => imagePicker.current.click()}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="M21 11.5 12 20.5a5 5 0 0 1-7.1-7.1l9.4-9.4a3.5 3.5 0 0 1 5 5l-9.4 9.4a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+                  </svg>
+                </button>
+              </div>
             </div>
-            <span className={text.length === 280 ? 'modal-count at-limit' : 'modal-count'}>
-              {text.length}/280
+            <span className={overLimit ? 'modal-count at-limit' : 'modal-count'}
+              title={overLimit ? t('Перед публикацией сократите черновик до 280 символов.') : undefined}>
+              {text.length}/{POST_LIMIT}
             </span>
-            <button type="submit" className="btn-main btn-pill" disabled={!text.trim() || sending}>
+            <button type="submit" className="btn-main btn-pill" disabled={!canPublish}>
               {t('Опубликовать')}
             </button>
           </div>

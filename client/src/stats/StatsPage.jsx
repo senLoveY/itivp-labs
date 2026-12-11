@@ -1,207 +1,244 @@
-import { usePreferences } from '../preferences/context';
-import { useState, useEffect, useCallback } from 'react';
-import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip } from 'chart.js';
-import { Bar } from 'react-chartjs-2';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { fetchMyStatsAPI } from '../api';
+import { CommentIcon, HeartIcon } from '../components/Icons';
 import Loader from '../components/Loader';
+import RollingCount from '../components/RollingCount';
+import { usePreferences } from '../preferences/context';
+import { searchURL } from '../search/query';
+import './stats.css';
 
-ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
+const RANKING_STEP = 5;
+const MAX_RANKING = 50;
+const PERIODS = [
+  { days: '7', label: '7 дней' },
+  { days: '30', label: '30 дней' },
+  { days: '', label: 'За всё время' }
+];
+const RETURN_SCROLL_KEY = 'stats:return-scroll';
 
-const chartColors = {
-  light: { bar: '#333', x: '#777', y: '#555', grid: '#eee' },
-  dark: { bar: '#aeb7c5', x: '#a1a1aa', y: '#d4d4d8', grid: '#333338' }
-};
-
-function shorten(text, length = 30) {
-  return text.length > length ? text.slice(0, length) + '…' : text;
-}
-
-function barOptions(fullLabels, valueLabel, colors) {
-  return {
-    indexAxis: 'y',
-    maintainAspectRatio: false,
-    plugins: {
-      legend: { display: false },
-      tooltip: {
-        displayColors: false,
-        callbacks: {
-          title: items => fullLabels[items[0].dataIndex],
-          label: item => `${valueLabel}: ${item.raw}`
-        }
-      }
-    },
-    scales: {
-      x: {
-        beginAtZero: true,
-        ticks: { precision: 0, color: colors.x },
-        grid: { color: colors.grid },
-        border: { display: false }
-      },
-      y: {
-        ticks: { color: colors.y },
-        grid: { display: false },
-        border: { display: false }
-      }
-    }
-  };
-}
-
-function barData(labels, values, colors) {
-  return {
-    labels,
-    datasets: [{
-      data: values,
-      backgroundColor: colors.bar,
-      borderRadius: 4,
-      borderSkipped: 'start',
-      barThickness: 18
-    }]
-  };
+function StatsNumber({ value, format }) {
+  return (
+    <>
+      <span className="visually-hidden">{format(value)}</span>
+      <RollingCount count={value} format={format} />
+    </>
+  );
 }
 
 function StatsPage() {
-  const { t, theme } = usePreferences();
-  const colors = chartColors[theme];
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const loadStats = useCallback(() => {
-    fetchMyStatsAPI()
-      .then(res => {
-        setStats(res.data);
-        setError('');
-        setLoading(false);
-      })
-      .catch(err => {
-        setError(err.response?.data?.error || 'сервер недоступен');
-        setLoading(false);
-      });
-  }, []);
+  const { t, language, rememberSearch } = usePreferences();
+  const { key: locationKey } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const [view, setView] = useState(null);
+  const [outcome, setOutcome] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const days = params.get('days') === '7' || params.get('days') === '30' ? params.get('days') : '';
+  const shown = Number(params.get('shown'));
+  const visibleCount = Number.isInteger(shown) && shown >= RANKING_STEP
+    ? Math.min(MAX_RANKING, shown)
+    : RANKING_STEP;
+  const byLikes = params.get('metric') !== 'comments';
+  const requestId = days + ':' + attempt;
+  const loading = outcome?.id !== requestId;
+  const error = loading ? null : outcome.error;
+  const stats = view?.data;
+  const displayedDays = view?.days ?? days;
 
   useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+    const controller = new AbortController();
+    fetchMyStatsAPI({ days: days || undefined, discussionLimit: MAX_RANKING }, controller.signal)
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setView({ data, days });
+        setOutcome({ id: requestId });
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) {
+          setOutcome({ id: requestId, error: err.response?.data?.error || 'сервер недоступен' });
+        }
+      });
+    return () => controller.abort();
+  }, [days, requestId]);
 
-  function retry() {
-    setLoading(true);
-    setError('');
-    loadStats();
+  useEffect(() => {
+    if (!stats) return;
+    let saved;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(RETURN_SCROLL_KEY));
+    } catch {
+      return;
+    }
+    if (saved?.key !== locationKey || !Number.isFinite(saved.top)) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top: saved.top, behavior: 'instant' });
+      try {
+        sessionStorage.removeItem(RETURN_SCROLL_KEY);
+      } catch {
+        // The scroll position has already been restored.
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [stats, locationKey]);
+
+  function updateView(name, value) {
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (value) next.set(name, value);
+      else next.delete(name);
+      return next;
+    }, { replace: true });
   }
 
-  if (loading) {
-    return <div className="feed stats"><Loader /></div>;
+  function rememberPosition(event) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try {
+      sessionStorage.setItem(RETURN_SCROLL_KEY, JSON.stringify({ key: locationKey, top: window.scrollY }));
+    } catch {
+      // Navigation remains available when session storage is disabled.
+    }
   }
 
-  if (error) {
-    return (
-      <div className="feed stats">
-        <div className="message">
-          <p className="error">{t('Не удалось загрузить статистику:')} {t(error)}</p>
-          <button className="btn-main" onClick={retry}>{t('Повторить')}</button>
-        </div>
-      </div>
-    );
-  }
-
-  const { totals, tweets, tags, discussed } = stats;
-
-  if (totals.posts === 0) {
-    return (
-      <div className="feed stats">
-        <p className="hint message">{t('У вас пока нет постов. Напишите первый твит в ленте – и здесь появится статистика.')}</p>
-      </div>
-    );
-  }
-
-  const topTweets = tweets.slice(0, 10);
+  const number = new Intl.NumberFormat(language === 'en' ? 'en' : 'ru');
+  const posts = stats && (byLikes ? stats.tweets : stats.discussed);
+  const ranking = posts?.slice(0, visibleCount);
+  const maxRankingLength = Math.max(stats?.tweets.length ?? 0, stats?.discussed?.length ?? 0);
+  const reservedRows = Math.min(RANKING_STEP, maxRankingLength);
+  const canShowMore = Math.min(posts?.length ?? 0, MAX_RANKING) > visibleCount;
+  const canCollapse = visibleCount > RANKING_STEP && posts?.length > RANKING_STEP;
+  const metricLabel = t(byLikes ? 'Лайков' : 'Комментариев и ответов');
+  const count = post => (byLikes ? post.likesCount : post.total) ?? 0;
+  const maxCount = ranking?.length ? count(ranking[0]) : 0;
 
   return (
-    <div className="feed stats">
-      <div className="stat-cards">
-        <div className="stat-card">
-          <div className="hint">{t('Постов')}</div>
-          <div className="stat-value">{totals.posts}</div>
+    <section className="stats-page" aria-labelledby="stats-title" aria-busy={loading}>
+      <header className="stats-header">
+        <h1 id="stats-title">{t('Статистика')}</h1>
+        <div className="stats-switch stats-periods" role="group" aria-label={t('Период')}>
+          {PERIODS.map(period => (
+            <button type="button" key={period.days} aria-pressed={displayedDays === period.days}
+              onClick={() => { if (days !== period.days) updateView('days', period.days); }}>
+              {t(period.label)}
+            </button>
+          ))}
         </div>
-        <div className="stat-card">
-          <div className="hint">{t('Лайков')}</div>
-          <div className="stat-value">{totals.likes}</div>
-        </div>
-        <div className="stat-card">
-          <div className="hint">{t('В среднем на пост')}</div>
-          <div className="stat-value">{totals.average}</div>
-        </div>
-        <div className="stat-card">
-          <div className="hint">{t('Лучший пост')}</div>
-          <div className="stat-value">♥ {totals.best.likesCount}</div>
-          <div className="hint">{shorten(totals.best.content, 40)}</div>
-        </div>
-      </div>
+      </header>
+      <p className="stats-period-note hint">{t('Учитываются посты, опубликованные за выбранный период.')}</p>
 
-      <div className="stat-block">
-        <h3>{t('Лайки по постам')}</h3>
-        <p className="hint">{t('Топ-')}{topTweets.length} {t('ваших постов по количеству лайков')}</p>
-        <div className="chart" style={{ height: topTweets.length * 32 + 40 }}>
-          <Bar
-            data={barData(topTweets.map(t => shorten(t.content)), topTweets.map(t => t.likesCount), colors)}
-            options={barOptions(topTweets.map(t => t.content), t('Лайков'), colors)}
-          />
+      {!stats && !error && <div className="stats-section"><Loader /></div>}
+      {error && (
+        <div className="stats-section stats-note">
+          <p className="error">{t('Не удалось загрузить статистику:')} {t(error)}</p>
+          <button type="button" className="btn-main" onClick={() => setAttempt(previous => previous + 1)}>
+            {t('Повторить')}
+          </button>
         </div>
-      </div>
-
-      <div className="stat-block">
-        <h3>{t('Самые обсуждаемые посты')}</h3>
-        <p className="hint">{t('Топ-5 ваших постов по количеству комментариев и ответов')}</p>
-        {discussed === null && <p className="error">{t('Не удалось загрузить комментарии.')}</p>}
-        {discussed?.length === 0 && <p className="hint">{t('К вашим постам пока нет комментариев.')}</p>}
-        {discussed?.length > 0 && (
-          <div className="chart" style={{ height: discussed.length * 32 + 40 }}>
-            <Bar
-              data={barData(discussed.map(t => shorten(t.content)), discussed.map(t => t.total), colors)}
-              options={barOptions(discussed.map(t => t.content), t('Комментариев и ответов'), colors)}
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="stat-block">
-        <h3>{t('Лайки по тегам')}</h3>
-        <p className="hint">{t('Сумма лайков постов с каждым тегом')}</p>
-        {tags.length === 0 ? (
-          <p className="hint">{t('В ваших постах нет тегов.')}</p>
-        ) : (
-          <>
-            <div className="chart" style={{ height: tags.length * 32 + 40 }}>
-              <Bar
-                data={barData(tags.map(t => t.tag), tags.map(t => t.likes), colors)}
-                options={barOptions(tags.map(t => t.tag), t('Лайков'), colors)}
-              />
+      )}
+      {stats?.totals.posts === 0 && (
+        <div className="stats-section stats-note">
+          <h2>{t(displayedDays ? 'За этот период нет публикаций' : 'У вас пока нет публикаций')}</h2>
+          {displayedDays ? (
+            <button type="button" onClick={() => updateView('days', '')}>{t('Показать статистику за всё время')}</button>
+          ) : (
+            <>
+              <p className="hint">{t('Опубликуйте первый пост, и здесь появится статистика.')}</p>
+              <Link className="stats-text-link" to="/tweets">{t('Перейти в ленту')}</Link>
+            </>
+          )}
+        </div>
+      )}
+      {stats?.totals.posts > 0 && (
+        <>
+          <dl className="stats-summary">
+            <div className="stats-summary-card">
+              <dt>{t('Постов')}</dt>
+              <dd><StatsNumber key={language} value={stats.totals.posts} format={number.format} /></dd>
             </div>
+            <div className="stats-summary-card">
+              <dt>{t('Получено лайков')}</dt>
+              <dd><StatsNumber key={language} value={stats.totals.likes} format={number.format} /></dd>
+            </div>
+            <div className="stats-summary-card">
+              <dt>{t('Лайков на пост')}</dt>
+              <dd><StatsNumber key={language} value={stats.totals.average} format={number.format} /></dd>
+            </div>
+          </dl>
 
-            <table className="admin-table stat-table">
-              <thead>
-                <tr>
-                  <th>{t('Тег')}</th>
-                  <th className="right">{t('Постов')}</th>
-                  <th className="right">{t('Лайков')}</th>
-                  <th className="right">{t('В среднем на пост')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {tags.map(t => (
-                  <tr key={t.tag}>
-                    <td><span className="tag">{t.tag}</span></td>
-                    <td className="right">{t.posts}</td>
-                    <td className="right">{t.likes}</td>
-                    <td className="right">{t.average}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-      </div>
-    </div>
+          <section className="stats-section" aria-labelledby="stats-ranking">
+            <div className="stats-section-header">
+              <h2 id="stats-ranking">{t('Популярные публикации')}</h2>
+              <div className="stats-switch" role="group" aria-labelledby="stats-ranking">
+                <button type="button" aria-pressed={byLikes} onClick={() => { if (!byLikes) updateView('metric', ''); }}>
+                  {t('По лайкам')}
+                </button>
+                <button type="button" aria-pressed={!byLikes} onClick={() => { if (byLikes) updateView('metric', 'comments'); }}>
+                  {t('По комментариям')}
+                </button>
+              </div>
+            </div>
+            <div className="stats-ranking-body" style={{ '--stats-ranking-rows': reservedRows }} aria-live="polite">
+              {!ranking && <p className="stats-note error">{t('Не удалось загрузить комментарии.')}</p>}
+              {ranking?.length === 0 && <p className="stats-note hint">{t('К вашим постам пока нет комментариев.')}</p>}
+              {ranking?.length > 0 && (
+                <ol className="stats-ranking">
+                  {ranking.map(post => (
+                    <li key={post.id}>
+                      <Link className="stats-post" to={'/tweets/' + post.id} state={{ fromStats: true }} onClick={rememberPosition}>
+                        <span className="stats-post-text">{post.content?.trim() || t('Публикация с вложением')}</span>
+                        <span className="stats-post-count">
+                          {byLikes ? <HeartIcon aria-hidden="true" /> : <CommentIcon aria-hidden="true" />}
+                          <span className="visually-hidden">{metricLabel}: </span>
+                          <StatsNumber key={language} value={count(post)} format={number.format} />
+                        </span>
+                        <span className="stats-bar" aria-hidden="true">
+                          <span style={{ '--stats-bar-ratio': maxCount ? count(post) / maxCount : 0 }} />
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+            {maxRankingLength > RANKING_STEP && (
+              <div className="stats-ranking-controls">
+                {canShowMore && (
+                  <button type="button" onClick={() => updateView('shown', visibleCount + RANKING_STEP)}>
+                    {t('Показать ещё')}
+                  </button>
+                )}
+                {canCollapse && (
+                  <button type="button" onClick={() => updateView('shown', '')}>{t('Свернуть рейтинг')}</button>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="stats-section" aria-labelledby="stats-tags">
+            <div className="stats-section-header">
+              <h2 id="stats-tags">{t('Статистика по тегам')}</h2>
+            </div>
+            {stats.tags.length === 0 ? <p className="stats-note hint">{t('В ваших постах нет тегов.')}</p> : (
+              <table className="stats-tags" aria-labelledby="stats-tags">
+                <thead>
+                  <tr><th scope="col">{t('Тег')}</th><th scope="col">{t('Постов')}</th><th scope="col">{t('Лайков')}</th></tr>
+                </thead>
+                <tbody>
+                  {stats.tags.map(({ tag, posts, likes }) => (
+                    <tr key={tag}>
+                      <th scope="row">
+                        <Link className="stats-text-link" to={searchURL(tag, 'posts')} onClick={() => rememberSearch(tag, 'posts')}>{tag}</Link>
+                      </th>
+                      <td>{number.format(posts)}</td>
+                      <td>{number.format(likes)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      )}
+    </section>
   );
 }
 

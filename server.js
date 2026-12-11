@@ -6,9 +6,10 @@ const swaggerJsDoc = require('swagger-jsdoc');
 const swaggerUi = require('swagger-ui-express');
 
 const swaggerOptions = require('./config/swagger');
-const { verifyToken, isAdmin } = require('./middleware/auth');
+const { verifyToken, isNotBanned, isAdmin } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
 const tweetRoutes = require('./routes/tweets');
+const searchRoutes = require('./routes/search');
 const adminRoutes = require('./routes/admin');
 const userRoutes = require('./routes/users');
 const followRoutes = require('./routes/follows');
@@ -16,6 +17,7 @@ const muteRoutes = require('./routes/mutes');
 const reportRoutes = require('./routes/reports');
 const commentRoutes = require('./routes/comments');
 const notificationRoutes = require('./routes/notifications');
+const messageRoutes = require('./routes/messages');
 const connectMongo = require('./config/mongo');
 const { initSocket } = require('./socket');
 
@@ -32,10 +34,12 @@ app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocs));
 
 app.use('/auth', authRoutes);
 app.use('/tweets', tweetRoutes);
+app.use('/search', searchRoutes);
 app.use('/comments', commentRoutes);
 app.use('/notifications', notificationRoutes);
+app.use('/messages', messageRoutes);
 app.use('/', reportRoutes);
-app.use('/admin', verifyToken, isAdmin, adminRoutes);
+app.use('/admin', verifyToken, isNotBanned, isAdmin, adminRoutes);
 app.use('/', userRoutes, followRoutes, muteRoutes);
 
 app.use((req, res, next) => {

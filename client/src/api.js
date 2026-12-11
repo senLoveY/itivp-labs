@@ -53,6 +53,8 @@ export const loginAPI = (email, password) => api.post('/auth/login', { email, pa
 export const registerAPI = (email, username, password) => api.post('/auth/register', { email, username, password });
 
 export const fetchTweetsAPI = (params, signal) => api.get('/tweets', { params, signal });
+export const fetchSearchSuggestionsAPI = (q, signal) => api.get('/search/suggestions', { params: { q }, signal });
+export const searchPeopleAPI = (q, offset, signal) => api.get('/search/people', { params: { q, offset }, signal });
 export const fetchTweetAPI = (id, signal) => api.get('/tweets/' + id, { signal });
 export const tweetImageURL = (id, index, key) => api.getUri({ url: `/tweets/${id}/image`, params: { index, key } });
 export const createTweetAPI = (data) => api.post('/tweets', data);
@@ -60,14 +62,16 @@ export const updateTweetAPI = (id, data) => api.put(`/tweets/${id}`, data);
 export const deleteTweetAPI = (id) => api.delete(`/tweets/${id}`);
 export const likeTweetAPI = (id) => api.post(`/tweets/${id}/like`);
 
-export const fetchUsersAPI = () => api.get('/admin/users');
+export const fetchUsersAPI = (params, signal) => api.get('/admin/users', { params, signal });
 export const banUserAPI = (id, banReason) => api.post(`/admin/users/${id}/ban`, { banReason });
-export const unbanUserAPI = (id) => api.post(`/admin/users/${id}/unban`);
-export const changeRoleAPI = (id, role) => api.put(`/admin/users/${id}/role`, { role });
-export const fetchLogsAPI = (page, search, signal) =>
-  api.get('/admin/logs', { params: { page, limit: 10, search }, signal });
+export const unbanUserAPI = (id, reason) => api.post(`/admin/users/${id}/unban`, { reason });
+export const changeRoleAPI = (id, role, reason) => api.put(`/admin/users/${id}/role`, { role, reason });
+export const fetchLogsAPI = (params, signal) => api.get('/admin/logs', { params, signal });
+export const fetchAdminStatsAPI = (days, signal) => api.get('/admin/stats', { params: { days }, signal });
+export const fetchAdminOnlineAPI = signal => api.get('/admin/stats/online', { signal });
+export const fetchAdminAuditAPI = (params, signal) => api.get('/admin/audit', { params, signal });
 
-export const fetchMyStatsAPI = () => api.get('/stats/me');
+export const fetchMyStatsAPI = (params, signal) => api.get('/stats/me', { params, signal });
 
 export const fetchCommentCountsAPI = (tweetIds) => api.get('/comments/counts', { params: { tweetIds: tweetIds.join(',') } });
 export const fetchCommentsAPI = (tweetId, limit, offset = 0) => api.get('/comments', { params: { tweetId, limit, offset } });
@@ -80,7 +84,7 @@ export const updateReplyAPI = (id, replyId, text) => api.put(`/comments/${id}/re
 export const likeReplyAPI = (id, replyId) => api.patch(`/comments/${id}/replies/${replyId}/like`);
 export const deleteReplyAPI = (id, replyId) => api.delete(`/comments/${id}/replies/${replyId}`);
 
-export const fetchNotificationsAPI = () => api.get('/notifications');
+export const fetchNotificationsAPI = signal => api.get('/notifications', { signal });
 export const readNotificationsAPI = () => api.patch('/notifications/read');
 
 export const fetchPreferencesKeyAPI = signal => api.get('/profile/preferences-key', { signal });
@@ -96,8 +100,19 @@ export const avatarURL = (username, version) => api.getUri({ url: '/users/avatar
 export const submitReportAPI = data => api.post('/reports', data);
 export const fetchMyReportsAPI = (page, signal) => api.get('/reports/me', { params: { page }, signal });
 export const fetchReportsAPI = (status, page, signal) => api.get('/admin/reports', { params: { status, page }, signal });
-export const resolveReportAPI = (id, action) => api.patch('/admin/reports/' + id, { action });
+export const resolveReportAPI = (id, action, resolutionNote) => api.patch('/admin/reports/' + id, { action, resolutionNote });
 
 export const fetchMutedUsersAPI = signal => api.get('/profile/muted', { signal });
 export const muteUserAPI = id => api.put('/profile/muted/' + id);
 export const unmuteUserAPI = id => api.delete('/profile/muted/' + id);
+
+export const fetchChatsAPI = (before, signal) => api.get('/messages', { params: { before }, signal });
+export const fetchUnreadChatsAPI = signal => api.get('/messages/unread', { signal });
+export const fetchChatAPI = (peerId, params, signal) => api.get('/messages/with/' + peerId, { params, signal });
+export const sendMessageAPI = (peerId, data) => api.post('/messages/with/' + peerId, data);
+export const markChatReadAPI = (peerId, messageId) => api.patch('/messages/with/' + peerId + '/read', { messageId });
+export const fetchMessageSettingsAPI = signal => api.get('/messages/settings', { signal });
+export const saveMessageSettingsAPI = allowMessagesFromAll => api.patch('/messages/settings', { allowMessagesFromAll });
+export const fetchMessageBlocksAPI = signal => api.get('/messages/blocks', { signal });
+export const blockMessagesAPI = peerId => api.put('/messages/blocks/' + peerId);
+export const unblockMessagesAPI = peerId => api.delete('/messages/blocks/' + peerId);

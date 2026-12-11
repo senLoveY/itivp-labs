@@ -37,7 +37,7 @@ commentSchema.statics.topByTweets = function (tweetIds, limit = 5) {
         { $match: { tweetId: { $in: tweetIds } } },
         { $group: { _id: '$tweetId', comments: { $sum: 1 }, replies: { $sum: { $size: '$replies' } } } },
         { $addFields: { total: { $add: ['$comments', '$replies'] } } },
-        { $sort: { total: -1, comments: -1 } },
+        { $sort: { total: -1, comments: -1, _id: -1 } },
         { $limit: limit }
     ]);
 };

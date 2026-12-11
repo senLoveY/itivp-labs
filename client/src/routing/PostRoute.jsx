@@ -1,12 +1,11 @@
-import { usePreferences } from '../preferences/context';
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fetchTweetAPI } from '../api';
 import Loader from '../components/Loader';
 import PostPage from '../post/PostPage';
+import RouteStatus from './RouteStatus';
 
 function PostDetails({ id, onTagClick, onAuthorClick }) {
-  const { t } = usePreferences();
   const navigate = useNavigate();
   const location = useLocation();
   const [result, setResult] = useState(null);
@@ -24,17 +23,18 @@ function PostDetails({ id, onTagClick, onAuthorClick }) {
 
   if (!result) return <Loader />;
   if (!result.tweet) return (
-    <div className="feed message">
-      <p role="alert">{result.missing ? t('Пост не найден.') : t('Не удалось загрузить пост.')}</p>
-      {!result.missing && <button onClick={() => { setResult(null); setAttempt(value => value + 1); }}>{t('Повторить')}</button>}
-      <Link to="/tweets">{t('К ленте')}</Link>
-    </div>
+    <RouteStatus
+      message={result.missing ? 'Пост не найден.' : 'Не удалось загрузить пост.'}
+      onRetry={result.missing ? undefined : () => { setResult(null); setAttempt(value => value + 1); }}
+    />
   );
+
+  const canGoBack = location.state?.fromFeed || location.state?.fromStats;
 
   return (
     <PostPage
       tweet={result.tweet}
-      onBack={() => location.state?.fromFeed ? navigate(-1) : navigate('/tweets', { replace: true })}
+      onBack={() => canGoBack ? navigate(-1) : navigate('/tweets', { replace: true })}
       onTagClick={onTagClick}
       onAuthorClick={onAuthorClick}
     />
@@ -42,10 +42,9 @@ function PostDetails({ id, onTagClick, onAuthorClick }) {
 }
 
 export default function PostRoute(props) {
-  const { t } = usePreferences();
   const { id } = useParams();
   if (!/^[1-9]\d{0,9}$/.test(id) || Number(id) > 2147483647) {
-    return <p className="feed message">{t('Пост не найден.')} <Link to="/tweets">{t('К ленте')}</Link></p>;
+    return <RouteStatus message="Пост не найден." />;
   }
   return <PostDetails key={id} id={id} {...props} />;
 }

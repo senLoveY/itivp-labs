@@ -1,26 +1,32 @@
 import { Link, useHref } from 'react-router-dom';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
-import { useContext, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import UserAvatar from '../components/UserAvatar';
+import LikeButton from '../components/LikeButton';
+import RollingCount from '../components/RollingCount';
 import CloseIcon from '../components/CloseIcon';
 import MentionText from '../components/MentionText';
 import ReportButton from '../reports/ReportButton';
 import EditPostDialog from './EditPostDialog';
 import PostTime from './PostTime';
 import CommentSection from './CommentSection';
-import { HeartIcon, CommentIcon, LinkIcon, PinIcon } from '../components/Icons';
+import { CommentIcon, LinkIcon, PinIcon, EditIcon, TrashIcon, CheckIcon } from '../components/Icons';
 import { tweetImageURL } from '../api';
-import { OnlineContext } from '../online';
+import { useOnlinePresence } from '../online';
 
 function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const postHref = useHref('/tweets/' + tweet.id);
-  const [linkCopied, setLinkCopied] = useState(false);
+  const [copyConfirmation, setCopyConfirmation] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [showComments, setShowComments] = useState(false);
-  const online = useContext(OnlineContext);
+  const [comments, setComments] = useState('closed');
+  const commentsId = useId();
+  const pinned = Boolean(tweet.pinned);
+  const [pinMotion, setPinMotion] = useState({ pinned, changed: false });
+  const avatar = useRef(null);
+  const isOnline = useOnlinePresence(tweet.authorId, avatar);
   const imageDialog = useRef(null);
   const galleryDrag = useRef(null);
   const [draggingGallery, setDraggingGallery] = useState(false);
@@ -28,12 +34,34 @@ function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, o
   const images = Array.isArray(tweet.image) ? tweet.image : tweet.image ? [tweet.image] : [];
 
   const visibleImage = Math.min(selectedImage, images.length - 1);
+  const commentsOpen = full || comments === 'open';
+  const commentsMounted = full || comments !== 'closed';
+  const counterWidth = Math.max(3, String(tweet.likesCount ?? 0).length, String(commentsCount ?? 0).length);
+  if (pinMotion.pinned !== pinned) setPinMotion({ pinned, changed: true });
+
+  useEffect(() => {
+    if (!copyConfirmation) return;
+    const timeout = setTimeout(() => setCopyConfirmation(0), 2200);
+    return () => clearTimeout(timeout);
+  }, [copyConfirmation]);
+
+  useEffect(() => {
+    if (comments !== 'closing') return;
+    const timeout = setTimeout(() => setComments('closed'), 240);
+    return () => clearTimeout(timeout);
+  }, [comments]);
+
+  function toggleComments() {
+    if (full) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setComments(state => state === 'open' ? (reducedMotion ? 'closed' : 'closing') : 'open');
+  }
 
   async function copyPostLink() {
     const url = new URL(postHref, window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
-      setLinkCopied(true);
+      setCopyConfirmation(value => value + 1);
     } catch {
       window.prompt(t('Ссылка на публикацию'), url);
     }
@@ -71,13 +99,17 @@ function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, o
 
   return (
     <div className="tweet">
-      <UserAvatar username={tweet.author} as={authorPath ? Link : 'div'}
+      <UserAvatar ref={avatar} username={tweet.author} as={authorPath ? Link : 'div'}
         className={authorPath ? 'author-link' : ''} {...(authorPath ? { to: authorPath } : {})}>
-        {online.has(tweet.authorId) && <span className="online-dot" title={t('В сети')} />}
+        {isOnline && <span className="online-dot" title={t('В сети')} />}
       </UserAvatar>
 
       <div className="tweet-body">
-        {tweet.pinned && <p className="pinned-label hint"><PinIcon aria-hidden="true" /> {t('Закреплено')}</p>}
+        {pinned && (
+          <p className={pinMotion.changed ? 'pinned-label hint pinned-label-enter' : 'pinned-label hint'}>
+            <PinIcon aria-hidden="true" /> {t('Закреплено')}
+          </p>
+        )}
         <div className="tweet-top">
           <b>{authorPath
             ? <Link className="author-link" to={authorPath}>{displayUsername(tweet.author, t)}</Link>
@@ -155,54 +187,66 @@ function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, o
           </div>
         )}
 
-        <div className="tweet-buttons">
+        <div className="tweet-buttons" style={{ '--post-counter-width': counterWidth + 'ch' }}>
+          <LikeButton count={tweet.likesCount} liked={Boolean(tweet.liked)}
+            onClick={() => onLike(tweet.id)} disabled={tweet.pending} />
           <button
-            className={tweet.liked ? 'like-btn liked' : 'like-btn'}
-            onClick={() => onLike(tweet.id)}
-            disabled={tweet.pending}
-          >
-            <HeartIcon />
-            {tweet.likesCount}
-          </button>
-          <button
-            className={showComments || full ? 'comments-btn open' : 'comments-btn'}
-            onClick={() => !full && setShowComments(!showComments)}
+            type="button"
+            className={commentsOpen ? 'icon-action comments-btn open' : 'icon-action comments-btn'}
+            aria-label={t('Комментарии')} aria-description={commentsCount > 0 ? String(commentsCount) : undefined}
+            aria-expanded={commentsOpen} aria-controls={commentsMounted ? commentsId : undefined}
+            onClick={toggleComments}
             disabled={tweet.pending}
             title={t('Комментарии')}
           >
-            <CommentIcon />
-            {commentsCount > 0 && commentsCount}
+            <span className="post-action-icon comment-action-icon"><CommentIcon aria-hidden="true" /></span>
+            <RollingCount count={commentsCount ?? 0} hideZero />
           </button>
-          <button type="button" className="copy-link-btn" disabled={tweet.pending}
-            title={t('Скопировать ссылку')} aria-label={t('Скопировать ссылку')} onClick={copyPostLink}>
-            <LinkIcon aria-hidden="true" />
+          <button type="button" className="icon-action" disabled={tweet.pending}
+            title={t(copyConfirmation ? 'Ссылка скопирована' : 'Скопировать ссылку')}
+            aria-label={t('Скопировать ссылку')} onClick={copyPostLink}>
+            {copyConfirmation ? (
+              <span key={copyConfirmation} className="post-action-icon copy-confirmed"><CheckIcon aria-hidden="true" /></span>
+            ) : <LinkIcon aria-hidden="true" />}
           </button>
-          {linkCopied && <span className="hint" role="status">{t('Ссылка скопирована')}</span>}
+          <span className="visually-hidden" role="status">{copyConfirmation ? t('Ссылка скопирована') : ''}</span>
           {onTogglePin && (
-            <button type="button" className="copy-link-btn" disabled={tweet.pending || pinning}
-              title={t(tweet.pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
-              aria-label={t(tweet.pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
+            <button type="button" className={pinned ? 'icon-action is-pinned' : 'icon-action'} disabled={tweet.pending || pinning}
+              title={t(pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
+              aria-label={t(pinned ? 'Открепить публикацию' : 'Закрепить публикацию')}
               onClick={onTogglePin}>
-              <PinIcon aria-hidden="true" />
+              <span key={String(pinned)} className={pinMotion.changed ? 'post-action-icon pin-action-moving' : 'post-action-icon'}>
+                <PinIcon aria-hidden="true" />
+              </span>
             </button>
           )}
           {canReport && !tweet.pending && <ReportButton targetType="post" targetId={tweet.id} />}
           {canChange && (
             <>
-              <button onClick={() => setEditing(true)} disabled={tweet.pending}>{t('Изменить')}</button>
-              <button onClick={() => onDelete(tweet.id)} disabled={tweet.pending}>{t('Удалить')}</button>
+              <button type="button" className="icon-action" onClick={() => setEditing(true)} disabled={tweet.pending}
+                title={t('Изменить')} aria-label={t('Изменить')}><EditIcon aria-hidden="true" /></button>
+              <button type="button" className="icon-action delete-action" onClick={() => onDelete(tweet.id)} disabled={tweet.pending}
+                title={t('Удалить')} aria-label={t('Удалить')}><TrashIcon aria-hidden="true" /></button>
             </>
           )}
         </div>
 
-        {(showComments || full) && (
-          <CommentSection
-            tweetId={tweet.id}
-            full={full}
-            commentsCount={commentsCount}
-            onShowAll={() => onOpenPost?.(tweet)}
-            onAuthorClick={onAuthorClick}
-          />
+        {commentsMounted && (
+          <div id={commentsId} className={full ? undefined : 'comments-panel'} data-state={full ? undefined : comments}
+            inert={comments === 'closing'}
+            onAnimationEnd={event => {
+              if (event.target === event.currentTarget && comments === 'closing') setComments('closed');
+            }}>
+            <div className={full ? undefined : 'comments-panel-content'}>
+              <CommentSection
+                tweetId={tweet.id}
+                full={full}
+                commentsCount={commentsCount}
+                onShowAll={() => onOpenPost?.(tweet)}
+                onAuthorClick={onAuthorClick}
+              />
+            </div>
+          </div>
         )}
       </div>
     </div>

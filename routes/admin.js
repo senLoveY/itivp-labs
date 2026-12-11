@@ -1,117 +1,199 @@
 const express = require('express');
 const { Op } = require('sequelize');
-const { User, LoginLog } = require('../models');
+const { AdminAuditEvent, User, LoginLog, sequelize } = require('../models');
+const { getIO, getOnlineCount } = require('../socket');
+const { overview, LAST_24_HOURS } = require('../services/adminStats');
 
-// все маршруты /admin защищены в server.js: verifyToken + isAdmin
 const router = express.Router();
+router.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+});
+
+function readListQuery({ page = '1', limit = '15', search = '' }) {
+    if (typeof page !== 'string' || !/^\d+$/.test(page) ||
+        typeof limit !== 'string' || !/^\d+$/.test(limit) || typeof search !== 'string') return null;
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+    if (!Number.isSafeInteger(parsedPage) || parsedPage < 1 || parsedPage > 100000 ||
+        !Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) return null;
+    return { page: parsedPage, limit: parsedLimit, search: search.trim().slice(0, 120).toLowerCase() };
+}
+
+function contains(column, search) {
+    return sequelize.where(sequelize.fn('strpos', sequelize.fn('lower', sequelize.col(column)), search), { [Op.gt]: 0 });
+}
+
+function pageResult(count, { page, limit }) {
+    return { total: count, page, pages: Math.max(1, Math.ceil(count / limit)) };
+}
+
+router.get('/stats', async (req, res) => {
+    const days = Number(req.query.days ?? 7);
+    if (![7, 30].includes(days)) return res.sendStatus(400);
+    res.json(await overview(days));
+});
+
+router.get('/stats/online', (req, res) => {
+    res.json({ online: getOnlineCount() });
+});
 
 /**
  * @swagger
  * /admin/users:
  *   get:
- *     summary: Get all users (Admin only)
+ *     summary: Search and filter users with pagination (Admin only)
  *     tags: [Users & Admin]
- *     security:
- *       - bearerAuth: []
  *     responses:
  *       200:
- *         description: Returns an array of users (id, email, role, isBanned, banReason, createdAt)
- *       401:
- *         description: Token not provided
+ *         description: Paginated users, newest first
  *       403:
- *         description: Access denied. Admin rights required or invalid token
- *       500:
- *         description: Error retrieving users
+ *         description: Admin rights required
  */
 router.get('/users', async (req, res) => {
-    try {
-        const users = await User.findAll({
-            attributes: ['id', 'email', 'role', 'isBanned', 'banReason', 'createdAt'],
-            order: [['id', 'ASC']]
-        });
-        res.status(200).json({
-            message: "Secret admin panel",
-            users
-        });
-    } catch (error) {
-        res.status(500).json({ error: "Error retrieving users" });
-    }
+    const params = readListQuery(req.query);
+    const { role, status } = req.query;
+    if (!params || ![undefined, 'user', 'admin'].includes(role) ||
+        ![undefined, 'active', 'banned'].includes(status)) return res.sendStatus(400);
+    const where = {};
+    if (params.search) where[Op.or] = [contains('email', params.search), contains('username', params.search.replace(/^@/, '') || '@')];
+    if (role) where.role = role;
+    if (status) where.isBanned = status === 'banned' ? true : { [Op.not]: true };
+
+    const { count, rows } = await User.findAndCountAll({
+        where,
+        attributes: ['id', 'username', 'email', 'avatar', 'role', 'isBanned', 'banReason', 'createdAt'],
+        order: [['id', 'DESC']],
+        limit: params.limit,
+        offset: (params.page - 1) * params.limit
+    });
+    const users = rows.map(row => {
+        const { avatar, ...user } = row.toJSON();
+        return { ...user, hasAvatar: Boolean(avatar) };
+    });
+    res.json({ users, ...pageResult(count, params) });
 });
 
 /**
  * @swagger
  * /admin/logs:
  *   get:
- *     summary: View login logs with pagination (Admin only)
+ *     summary: Search login attempts by account or IP with pagination (Admin only)
  *     tags: [Users & Admin]
- *     security:
- *       - bearerAuth: []
- *     parameters:
- *       - in: query
- *         name: page
- *         schema:
- *           type: integer
- *           default: 1
- *         description: Page number
- *       - in: query
- *         name: limit
- *         schema:
- *           type: integer
- *           default: 10
- *         description: Records per page
- *       - in: query
- *         name: search
- *         schema:
- *           type: string
- *         description: Search by user email or IP (case-insensitive)
  *     responses:
  *       200:
- *         description: Returns { logs, total, page, pages }, newest first
- *       401:
- *         description: Token not provided
+ *         description: Paginated attempts with account details, newest first
  *       403:
- *         description: Admin rights required or invalid token
- *       500:
- *         description: Error retrieving logs
+ *         description: Admin rights required
  */
 router.get('/logs', async (req, res) => {
-    try {
-        const limit = parseInt(req.query.limit) || 10;
-        const page = parseInt(req.query.page) || 1;
-        const search = req.query.search || '';
+    const params = readListQuery(req.query);
+    const { result, period } = req.query;
+    if (!params || ![undefined, 'success', 'failure'].includes(result) || ![undefined, '24h'].includes(period)) return res.sendStatus(400);
+    const where = {};
+    if (result) where.success = result === 'success';
+    if (period === '24h') where.createdAt = { [Op.gte]: sequelize.literal(LAST_24_HOURS) };
+    if (params.search) where[Op.or] = [
+        contains('LoginLog.ip', params.search),
+        contains('account.email', params.search),
+        contains('account.username', params.search.replace(/^@/, '') || '@')
+    ];
+    const { count, rows } = await LoginLog.findAndCountAll({
+        where,
+        include: [{ model: User, as: 'account', attributes: ['id', 'username', 'email'], required: false }],
+        order: [['createdAt', 'DESC'], ['id', 'DESC']],
+        limit: params.limit,
+        offset: (params.page - 1) * params.limit
+    });
+    res.json({ logs: rows, ...pageResult(count, params) });
+});
 
-        let whereClause = {};
-        if (search) {
-            const users = await User.findAll({
-                where: { email: { [Op.iLike]: `%${search}%` } },
-                attributes: ['id']
-            });
-            whereClause = {
-                [Op.or]: [
-                    { userId: users.map(u => u.id) },
-                    { ip: { [Op.iLike]: `%${search}%` } }
-                ]
-            };
+/**
+ * @swagger
+ * /admin/audit:
+ *   get:
+ *     summary: List recorded administrator actions
+ *     tags: [Users & Admin]
+ *     responses:
+ *       200:
+ *         description: Paginated audit events with actor, target, action and timestamp
+ *       403:
+ *         description: Admin rights required
+ */
+router.get('/audit', async (req, res) => {
+    const params = readListQuery(req.query);
+    const { action } = req.query;
+    if (!params || ![undefined, 'ban', 'unban', 'role'].includes(action)) return res.sendStatus(400);
+    const where = {};
+    if (action) where.action = action;
+    if (params.search) {
+        const name = params.search.replace(/^@/, '') || '@';
+        where[Op.or] = [contains('actorUsername', name), contains('targetUsername', name)];
+    }
+
+    const { count, rows } = await AdminAuditEvent.findAndCountAll({
+        where,
+        order: [['createdAt', 'DESC'], ['id', 'DESC']],
+        limit: params.limit,
+        offset: (params.page - 1) * params.limit
+    });
+    res.json({ events: rows, ...pageResult(count, params) });
+});
+
+function changeAccount(action) {
+    return async (req, res) => {
+        const targetId = Number(req.params.id);
+        const actorId = req.user.id;
+        const { role, reason: comment, banReason } = req.body ?? {};
+        const input = action === 'ban' ? banReason : comment;
+        if (!/^[1-9]\d{0,9}$/.test(req.params.id) || targetId > 2147483647) return res.sendStatus(400);
+        if (input !== undefined && (typeof input !== 'string' || input.trim().length > 200 || input.includes('\0'))) {
+            return res.status(400).json({ error: 'Укажите причину длиной до 200 символов.' });
+        }
+        if (action === 'role' && (!['user', 'admin'].includes(role) || targetId === actorId)) {
+            return res.status(400).json({ error: 'Некорректная смена роли.' });
         }
 
-        const { count, rows } = await LoginLog.findAndCountAll({
-            where: whereClause,
-            order: [['createdAt', 'DESC'], ['id', 'DESC']],
-            limit: limit,
-            offset: (page - 1) * limit
+        const reason = input?.trim() || null;
+        const result = await sequelize.transaction(async transaction => {
+            const accounts = await User.findAll({
+                where: { id: [actorId, targetId] },
+                attributes: ['id', 'username', 'email', 'role', 'isBanned', 'banReason'],
+                order: [['id', 'ASC']],
+                lock: transaction.LOCK.UPDATE,
+                transaction
+            });
+            const actor = accounts.find(account => account.id === actorId);
+            const target = accounts.find(account => account.id === targetId);
+            if (actor?.role !== 'admin' || actor.isBanned) return { status: 403, error: 'Действие доступно только администратору.' };
+            if (!target) return { status: 404, error: 'Пользователь не найден' };
+            if (action === 'ban' && target.role === 'admin') return { status: 403, error: 'Нельзя заблокировать администратора.' };
+
+            const roleFrom = action === 'role' ? target.role : null;
+            const changes = action === 'role' ? { role } : {
+                isBanned: action === 'ban',
+                banReason: action === 'ban' ? reason || 'Причина не указана' : null
+            };
+            const changed = Object.entries(changes).some(([field, value]) => target[field] !== value);
+            if (!changed) return { status: 200, changed, email: target.email };
+
+            await target.update(changes, { transaction });
+            await AdminAuditEvent.create({
+                actorId, actorUsername: actor.username, targetId, targetUsername: target.username,
+                action, roleFrom, roleTo: action === 'role' ? role : null, reason
+            }, { transaction });
+            return { status: 200, changed, email: target.email };
         });
 
-        res.status(200).json({
-            logs: rows,
-            total: count,
-            page: page,
-            pages: Math.ceil(count / limit)
-        });
-    } catch (error) {
-        console.error("LOGS ERROR:", error);
-        res.status(500).json({ error: "Error retrieving logs" });
-    }
-});
+        if (result.error) return res.status(result.status).json({ error: result.error });
+        if (result.changed && action === 'ban') getIO()?.in('direct:' + targetId).disconnectSockets(true);
+        if (result.changed && action === 'role') getIO()?.to('direct:' + targetId).emit('account:role', { role });
+        const message = action === 'role'
+            ? `User ${result.email} is now ${role}.`
+            : `User ${result.email} ${action === 'ban' ? 'banned' : 'unbanned'}.`;
+        res.json({ message, changed: result.changed });
+    };
+}
 
 /**
  * @swagger
@@ -150,25 +232,7 @@ router.get('/logs', async (req, res) => {
  *       500:
  *         description: Server error during blocking
  */
-router.post('/users/:id/ban', async (req, res) => {
-    try {
-        const { banReason } = req.body;
-        const targetUser = await User.findByPk(req.params.id);
-
-        if (!targetUser) return res.status(404).json({ error: "User not found" });
-        if (targetUser.role === 'admin') return res.status(403).json({ error: "You can't ban an admin!" });
-
-        await targetUser.update({ 
-            isBanned: true, 
-            banReason: banReason || 'Reason not specified' 
-        });
-
-        res.status(200).json({ message: `User ${targetUser.email} banned.` });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: "Server error during blocking" });
-    }
-});
+router.post('/users/:id/ban', changeAccount('ban'));
 
 /**
  * @swagger
@@ -197,18 +261,7 @@ router.post('/users/:id/ban', async (req, res) => {
  *       500:
  *         description: Server error during unblocking
  */
-router.post('/users/:id/unban', async (req, res) => {
-    try {
-        const targetUser = await User.findByPk(req.params.id);
-        if (!targetUser) return res.status(404).json({ error: "User not found" });
-
-        await targetUser.update({ isBanned: false, banReason: null });
-        res.status(200).json({ message: `User ${targetUser.email} unbanned.` });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: "Server error during unblocking" });
-    }
-});
+router.post('/users/:id/unban', changeAccount('unban'));
 
 /**
  * @swagger
@@ -239,6 +292,9 @@ router.post('/users/:id/unban', async (req, res) => {
  *                 type: string
  *                 enum: [user, admin]
  *                 example: admin
+ *               reason:
+ *                 type: string
+ *                 description: Optional reason recorded in the audit log
  *     responses:
  *       200:
  *         description: Role changed
@@ -253,27 +309,7 @@ router.post('/users/:id/unban', async (req, res) => {
  *       500:
  *         description: Server error while changing role
  */
-router.put('/users/:id/role', async (req, res) => {
-    try {
-        const { role } = req.body;
+router.put('/users/:id/role', changeAccount('role'));
 
-        if (role !== 'user' && role !== 'admin') {
-            return res.status(400).json({ error: "Role must be 'user' or 'admin'" });
-        }
-
-        if (Number(req.params.id) === req.user.id) {
-            return res.status(400).json({ error: "You can't change your own role" });
-        }
-
-        const targetUser = await User.findByPk(req.params.id);
-        if (!targetUser) return res.status(404).json({ error: "User not found" });
-
-        await targetUser.update({ role });
-        res.status(200).json({ message: `User ${targetUser.email} is now ${role}.` });
-    } catch (error) {
-        console.error(error);
-        res.status(500).json({ error: "Server error while changing role" });
-    }
-});
 
 module.exports = router;

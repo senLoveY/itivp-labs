@@ -48,10 +48,10 @@ export default function FeedPage(props) {
 
   return (
     <div className="feed">
-      <div className="list-toolbar feed-switch" role="group" aria-label={t('Тип ленты')}>
-        <button type="button" className={!following ? 'btn-main' : ''} aria-pressed={!following}
+      <div className="list-toolbar feed-switch segment-bar" role="group" aria-label={t('Тип ленты')}>
+        <button type="button" className="segment-button" aria-pressed={!following}
           onClick={() => { if (following) changeFeed(false); }}>{t('Все')}</button>
-        <button type="button" className={following ? 'btn-main' : ''} aria-pressed={following}
+        <button type="button" className="segment-button" aria-pressed={following}
           onClick={() => { if (!following) changeFeed(true); }}>{t('Подписки')}</button>
       </div>
       {hidden ? (

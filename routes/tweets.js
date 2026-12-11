@@ -11,6 +11,8 @@ const { prepareImage, saveImage, readImage, removeImage } = require('../storage/
 
 const { postImages, deletePost, announcePostRemoval } = require('../services/contentRemoval');
 const { publicPost, publicPosts } = require('../utils/publicIdentity');
+const readPostSearch = require('../utils/postSearch');
+const normalizeHashtags = require('../utils/hashtags');
 const { normalizeUsername, validUsername } = require('../utils/username');
 
 const router = express.Router();
@@ -87,19 +89,6 @@ router.get('/:id/image', async (req, res, next) => {
     }
 });
 
-function normalizeHashtags(hashtags = []) {
-    if (!Array.isArray(hashtags) || hashtags.some(tag => typeof tag !== 'string')) {
-        return null;
-    }
-
-    const tags = hashtags.map(tag =>
-        tag.trim().replace(/^#+/, '').toLowerCase().normalize('NFC')
-    ).filter(Boolean);
-    if (tags.some(tag => /[\s,#]/u.test(tag))) return null;
-
-    return [...new Set(tags.map(tag => '#' + tag))];
-}
-
 /**
  * @swagger
  * /tweets:
@@ -145,7 +134,28 @@ function normalizeHashtags(hashtags = []) {
  *           enum: [new, old, likes]
  *           default: new
  *         description: new – newest first, old – oldest first, likes – most liked first
+ *       - in: query
+ *         name: from
+ *         schema: { type: string, format: date }
+ *         description: First publication date, inclusive, in Europe/Minsk
+ *       - in: query
+ *         name: to
+ *         schema: { type: string, format: date }
+ *         description: Last publication date, inclusive, in Europe/Minsk
+ *       - in: query
+ *         name: tag
+ *         schema: { type: string }
+ *         description: Exact hashtag, optionally prefixed with #
+ *       - in: query
+ *         name: media
+ *         schema: { type: string, enum: [photo, text] }
+ *       - in: query
+ *         name: exact
+ *         schema: { type: boolean }
+ *         description: Match the entire query as a literal phrase in the post text
  *     responses:
+ *       400:
+ *         description: Invalid search filter
  *       200:
  *         description: An array of tweets in the selected order. Each tweet has the liked field (true or false)
  *       500:
@@ -214,8 +224,13 @@ router.get('/', (req, res, next) => {
         const limit = parseInt(req.query.limit) || 10;
         const offset = parseInt(req.query.offset) || 0;
         const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-        const author = normalizeUsername(req.query.author);
-        const authorSearch = search.replace(/^@/, '');
+        const filters = readPostSearch(req.query);
+        if (!filters || (filters.exact && !search)) {
+            return res.status(400).json({ error: 'Проверьте фильтры поиска.' });
+        }
+        const { author, advanced } = filters;
+        const contentOnly = req.query.scope === 'content' || advanced;
+        const authorSearch = contentOnly ? '' : search.replace(/^@/, '');
         const matchingAuthors = authorSearch && /^[a-z0-9_]+$/i.test(authorSearch)
             ? await User.findAll({
                 where: sequelize.where(sequelize.fn('strpos', sequelize.col('username'), authorSearch.toLowerCase()), { [Op.gt]: 0 }),
@@ -224,22 +239,41 @@ router.get('/', (req, res, next) => {
         const sort = req.query.sort || 'new';
 
         const hashtagsText = sequelize.cast(sequelize.col('hashtags'), 'text');
-        let whereClause = search ? {
-            [Op.or]: [
-                { content: { [Op.iLike]: `%${search}%` } },
-                { author: { [Op.in]: matchingAuthors.map(user => user.email) } },
-                sequelize.where(hashtagsText, { [Op.iLike]: `%${search}%` })
-            ]
-        } : {};
-
-        if (search.startsWith('#') && search.length > 1 && !/\s/u.test(search)) {
-            const tag = JSON.stringify(search.toLowerCase().normalize('NFC'));
+        const contains = (column, term) => sequelize.where(
+            sequelize.fn('strpos', sequelize.fn('lower', column), term.toLowerCase()), { [Op.gt]: 0 }
+        );
+        const content = sequelize.col('content');
+        let whereClause = {};
+        if (search && filters.exact) {
+            whereClause = { [Op.and]: [contains(content, search)] };
+        } else if (search.startsWith('#') && search.length > 1 && !/\s/u.test(search)) {
+            whereClause = { [Op.and]: [contains(hashtagsText, JSON.stringify(search.normalize('NFC')))] };
+        } else if (search && advanced) {
+            whereClause = { [Op.and]: search.split(/\s+/u).map(term => ({
+                [Op.or]: [contains(content, term), contains(hashtagsText, term)]
+            })) };
+        } else if (search) {
             whereClause = {
-                [Op.and]: sequelize.where(
-                    sequelize.fn('strpos', sequelize.fn('lower', hashtagsText), tag),
-                    { [Op.gt]: 0 }
-                )
+                [Op.or]: [
+                    contentOnly ? contains(content, search) : { content: { [Op.iLike]: `%${search}%` } },
+                    ...(matchingAuthors.length ? [{ author: { [Op.in]: matchingAuthors.map(user => user.email) } }] : []),
+                    contentOnly ? contains(hashtagsText, search) : sequelize.where(hashtagsText, { [Op.iLike]: `%${search}%` })
+                ]
             };
+        }
+
+        const conditions = [];
+        if (filters.tag) conditions.push(contains(hashtagsText, JSON.stringify(filters.tag)));
+        if (filters.from || filters.to) {
+            const localDate = sequelize.cast(sequelize.fn('timezone', 'Europe/Minsk', sequelize.col('createdAt')), 'date');
+            if (filters.from) conditions.push(sequelize.where(localDate, { [Op.gte]: filters.from }));
+            if (filters.to) conditions.push(sequelize.where(localDate, { [Op.lte]: filters.to }));
+        }
+        if (filters.media) {
+            const hasPhoto = sequelize.literal(`CASE jsonb_typeof("Tweet"."image")
+                WHEN 'array' THEN jsonb_array_length("Tweet"."image") > 0
+                WHEN 'object' THEN true ELSE false END`);
+            conditions.push(sequelize.where(hasPhoto, filters.media === 'photo'));
         }
 
         let pinnedTweetId = null;
@@ -248,7 +282,7 @@ router.get('/', (req, res, next) => {
             const account = await User.findOne({ where: { username: author }, attributes: ['email', 'pinnedTweetId'] });
             if (!account) return res.json([]);
             whereClause.author = account.email;
-            pinnedTweetId = account.pinnedTweetId;
+            if (!advanced) pinnedTweetId = account.pinnedTweetId;
         }
 
         if (req.query.following === 'true') {
@@ -263,7 +297,7 @@ router.get('/', (req, res, next) => {
         }
 
         const user = req.user ?? getUserFromToken(req);
-        if (user && !author) {
+        if (user && (!author || advanced)) {
             const mutes = await Mute.findAll({
                 where: { userId: user.id },
                 attributes: ['mutedUserId'],
@@ -279,6 +313,8 @@ router.get('/', (req, res, next) => {
                 };
             }
         }
+
+        if (conditions.length) whereClause = { [Op.and]: [whereClause, ...conditions] };
 
         const orders = {
             new: [['createdAt', 'DESC'], ['id', 'DESC']],

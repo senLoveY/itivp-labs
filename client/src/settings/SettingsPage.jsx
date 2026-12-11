@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { fetchMutedUsersAPI, unmuteUserAPI } from '../api';
 import { clearCache } from '../cache';
 import Loader from '../components/Loader';
-import UserAvatar from '../components/UserAvatar';
 import { usePreferences } from '../preferences/context';
+import PreferencesControls from '../preferences/PreferencesControls';
+import MessageSettings from '../messages/MessageSettings';
+import SettingsAccounts from './SettingsAccounts';
+import './settings.css';
 
 export default function SettingsPage() {
   const { t } = usePreferences();
@@ -36,29 +38,31 @@ export default function SettingsPage() {
   }
 
   return (
-    <section className="feed">
-      <div className="list-toolbar"><h2 className="toolbar-title">{t('Настройки')}</h2></div>
-      <div className="profile">
-        <h3>{t('Скрытые аккаунты')}</h3>
-        {error && <p className="error" role="alert">{t(error)}</p>}
-        {accounts === null && (error ? (
-          <button type="button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>{t('Повторить')}</button>
-        ) : <Loader />)}
-        {accounts?.length === 0 && <p className="hint">{t('Скрытых аккаунтов пока нет.')}</p>}
-        {accounts?.length > 0 && (
-          <ul className="muted-list">
-            {accounts.map(account => (
-              <li key={account.id}>
-                <UserAvatar username={account.username} />
-                <Link to={'/users/' + account.username}>@{account.username}</Link>
-                <button type="button" className="btn-outline" onClick={() => restore(account.id)} disabled={busy}>
-                  {t('Показывать публикации')}
-                </button>
-              </li>
-            ))}
-          </ul>
+    <div className="settings-page">
+      <h1>{t('Настройки')}</h1>
+      <section className="settings-card" aria-labelledby="interface-settings">
+        <h2 className="settings-card-title" id="interface-settings">{t('Интерфейс')}</h2>
+        <PreferencesControls />
+      </section>
+      <MessageSettings />
+      <section className="settings-card" aria-labelledby="muted-settings">
+        <h2 className="settings-card-title" id="muted-settings">{t('Скрытые аккаунты')}</h2>
+        {error && (
+          <div className="settings-feedback">
+            <p className="settings-error" role="alert">{t(error)}</p>
+            {accounts === null && (
+              <button type="button" className="settings-button" onClick={() => { setError(''); setAttempt(value => value + 1); }}>
+                {t('Повторить')}
+              </button>
+            )}
+          </div>
         )}
-      </div>
-    </section>
+        {accounts === null && !error && <div className="settings-loading"><Loader /></div>}
+        {accounts !== null && (
+          <SettingsAccounts accounts={accounts} busy={busy} onAction={restore}
+            actionLabel={t('Вернуть в ленту')} emptyLabel={t('Скрытых аккаунтов пока нет.')} />
+        )}
+      </section>
+    </div>
   );
 }

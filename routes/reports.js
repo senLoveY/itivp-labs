@@ -111,7 +111,7 @@ router.post('/reports', verifyToken, isNotBanned, async (req, res, next) => {
  *           default: 1
  *     responses:
  *       200:
- *         description: Paginated personal report statuses and resolution dates
+ *         description: Paginated personal report statuses, resolution dates and public explanations
  *       400:
  *         description: Invalid page number
  *       401:
@@ -123,7 +123,7 @@ router.get('/reports/me', verifyToken, async (req, res, next) => {
         if (!integerId(page)) return res.status(400).json({ error: 'Неверный номер страницы.' });
         const { count, rows } = await Report.findAndCountAll({
             where: { reporterId: req.user.id },
-            attributes: ['id', 'targetType', 'tweetId', 'reason', 'excerpt', 'status', 'createdAt', 'resolvedAt'],
+            attributes: ['id', 'targetType', 'tweetId', 'reason', 'excerpt', 'status', 'createdAt', 'resolvedAt', 'resolutionNote'],
             order: [['createdAt', 'DESC'], ['id', 'DESC']],
             limit: pageSize,
             offset: (page - 1) * pageSize
@@ -170,7 +170,7 @@ router.get('/admin/reports', verifyToken, isNotBanned, requireModerator, async (
             limit: pageSize,
             offset: (page - 1) * pageSize
         });
-        res.json({ reports: rows, pages: Math.max(1, Math.ceil(count / pageSize)) });
+        res.set('Cache-Control', 'no-store').json({ reports: rows, total: count, pages: Math.max(1, Math.ceil(count / pageSize)) });
     } catch (error) {
         next(error);
     }
@@ -194,14 +194,21 @@ router.get('/admin/reports', verifyToken, isNotBanned, requireModerator, async (
  *         application/json:
  *           schema:
  *             type: object
- *             required: [action]
+ *             required: [action, resolutionNote]
  *             properties:
  *               action:
  *                 type: string
  *                 enum: [dismiss, remove]
+ *               resolutionNote:
+ *                 type: string
+ *                 minLength: 1
+ *                 maxLength: 280
+ *                 description: Explanation shown to the person who filed the report
  *     responses:
  *       200:
- *         description: Resolved report status
+ *         description: Resolved report status and public explanation
+ *       400:
+ *         description: Missing or invalid explanation or resolution action
  *       403:
  *         description: Admin rights required
  *       404:
@@ -211,9 +218,14 @@ router.get('/admin/reports', verifyToken, isNotBanned, requireModerator, async (
  */
 router.patch('/admin/reports/:id', verifyToken, isNotBanned, requireModerator, async (req, res, next) => {
     const id = Number(req.params.id);
-    const { action } = req.body ?? {};
+    const { action, resolutionNote } = req.body ?? {};
+    const note = typeof resolutionNote === 'string' ? resolutionNote.trim() : '';
     if (!integerId(id) || !['dismiss', 'remove'].includes(action)) {
         return res.status(400).json({ error: 'Укажите корректное решение по жалобе.' });
+    }
+
+    if (!note || note.length > 280 || note.includes('\0')) {
+        return res.status(400).json({ error: 'Добавьте пояснение к решению до 280 символов.' });
     }
 
     try {
@@ -235,7 +247,13 @@ router.patch('/admin/reports/:id', verifyToken, isNotBanned, requireModerator, a
             }
 
             const status = action === 'remove' ? 'removed' : 'dismissed';
-            await report.update({ status, moderatorId: req.user.id, resolvedAt: new Date() }, { transaction });
+            await report.update({
+                status,
+                moderatorId: req.account.id,
+                moderatorUsername: req.account.username,
+                resolutionNote: note,
+                resolvedAt: new Date()
+            }, { transaction });
             return { status, targetType: report.targetType, removed };
         });
 
@@ -249,7 +267,7 @@ router.patch('/admin/reports/:id', verifyToken, isNotBanned, requireModerator, a
         } catch (error) {
             console.error('Could not broadcast report resolution:', error);
         }
-        res.json({ id, status: result.status });
+        res.json({ id, status: result.status, resolutionNote: note });
     } catch (error) {
         next(error);
     }

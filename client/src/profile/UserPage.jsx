@@ -1,12 +1,14 @@
 import displayUsername from './displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import UserAvatar from '../components/UserAvatar';
 import { fetchPublicProfileAPI, followUserAPI, getCurrentUser, muteUserAPI, unfollowUserAPI, unmuteUserAPI } from '../api';
 import { clearCache } from '../cache';
 import TweetList from '../feed/TweetList';
+import RouteStatus from '../routing/RouteStatus';
 
-function UserPage({ username, viewerUsername, search, onSearchChange, onBack, onAuthorClick, onOpenPost }) {
+function UserPage({ username, viewerUsername, onSearchChange, onBack, onAuthorClick, onOpenPost }) {
   const { t } = usePreferences();
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
@@ -62,33 +64,34 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
       <button onClick={onBack}>{t('← Назад')}</button>
       <div className="profile-info">
         <UserAvatar username={username} className="avatar-big" />
-        <div>
+        <div className="profile-summary">
           <h2 className="profile-name">{displayUsername(username, t)}</h2>
-          <p className="profile-status">{profile?.status || t('Посты пользователя')}</p>
+          {profile?.status && <p className="profile-status">{profile.status}</p>}
+          {profile && (
+            <p className="profile-counts hint">
+              <span><b>{profile.followersCount}</b> {t('Подписчики')}</span>
+              <span><b>{profile.followingCount}</b> {t('Подписки')}</span>
+            </p>
+          )}
         </div>
       </div>
-      {profile && (
+      {profile && profile.id !== getCurrentUser()?.id && (
         <div className="profile-connections">
-          <span className="hint">{t('Подписчики')} {profile.followersCount} · {t('Подписки')} {profile.followingCount}</span>
-          {profile.id !== getCurrentUser()?.id && (
-            <button type="button" className={profile.isFollowing ? 'btn-outline' : 'btn-main'}
-              onClick={toggleFollow} disabled={savingFollow}>
-              {t(profile.isFollowing ? 'Отписаться' : 'Подписаться')}
-            </button>
-          )}
-          {profile.id !== getCurrentUser()?.id && (
-            <button type="button" className="btn-outline" onClick={toggleMute} disabled={savingMute}>
-              {t(profile.isMuted ? 'Показывать публикации' : 'Скрыть публикации')}
-            </button>
-          )}
-          {followError && <p className="error" role="alert">{t(followError)}</p>}
-          {muteError && <p className="error" role="alert">{t(muteError)}</p>}
+          <button type="button" className={profile.isFollowing ? 'btn-outline' : 'btn-main btn-pill'}
+            onClick={toggleFollow} disabled={savingFollow}>
+            {t(profile.isFollowing ? 'Отписаться' : 'Подписаться')}
+          </button>
+          <Link className="btn-outline profile-message-link" to={'/messages/' + profile.id}>{t('Написать')}</Link>
+          <button type="button" className="profile-mute" onClick={toggleMute} disabled={savingMute}>
+            {t(profile.isMuted ? 'Показывать публикации' : 'Скрыть публикации')}
+          </button>
         </div>
       )}
+      {(followError || muteError) && <p className="error" role="alert">{t(followError || muteError)}</p>}
     </div>
   );
 
-  if (error) return <div className="feed message"><p role="alert">{t(error)}</p><button onClick={onBack}>{t('К ленте')}</button></div>;
+  if (error) return <RouteStatus message={error} />;
 
   return (
     <TweetList
@@ -99,7 +102,6 @@ function UserPage({ username, viewerUsername, search, onSearchChange, onBack, on
       header={header}
       showForm={false}
       showSort
-      search={search}
       onSearchChange={onSearchChange}
       onAuthorClick={onAuthorClick}
       onOpenPost={onOpenPost}

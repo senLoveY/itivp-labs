@@ -1,61 +1,22 @@
 import { Link } from 'react-router-dom';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { fetchNotificationsAPI, readNotificationsAPI } from '../api';
-import { socket } from '../socket';
+import { useEffect, useRef, useState } from 'react';
+import { notificationTitles } from '../notifications/useNotifications';
 import { BellIcon } from './Icons';
 
-const TITLES = {
-  like: 'Новый лайк',
-  comment: 'Новый комментарий',
-  reply: 'Новый ответ',
-  mention: 'Новое упоминание'
-};
-
-function notificationText(n, t) {
-  return `${t(TITLES[n.type] ?? n.type)} ${t('от')} ${displayUsername(n.from, t)}`;
-}
-
-function NotificationBell({ onToast }) {
+function NotificationBell({ items, unread, markAllRead }) {
   const { t, language } = usePreferences();
-  const notify = useEffectEvent(n => onToast(notificationText(n, t)));
-  const [items, setItems] = useState([]);
-  const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const box = useRef(null);
 
   useEffect(() => {
-    function load() {
-      fetchNotificationsAPI()
-        .then(res => {
-          setItems(res.data.notifications);
-          setUnread(res.data.unread);
-        })
-        .catch(() => {});
-    }
+    if (open && unread > 0) void markAllRead();
+  }, [open, unread, markAllRead]);
 
-    function onNotification(n) {
-      setItems(prev => [n, ...prev].slice(0, 20));
-      setUnread(prev => prev + 1);
-      notify(n);
-    }
-
-    function onRead() {
-      setUnread(0);
-    }
-
-    if (socket.connected) load();
-    socket.on('connect', load);
-    socket.on('notification', onNotification);
-    socket.on('notifications:read', onRead);
-
-    return () => {
-      socket.off('connect', load);
-      socket.off('notification', onNotification);
-      socket.off('notifications:read', onRead);
-    };
-  }, []);
+  function close() {
+    setOpen(false);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -76,26 +37,9 @@ function NotificationBell({ onToast }) {
     };
   }, [open]);
 
-  function close() {
-    setOpen(false);
-    setItems(prev => prev.map(n => ({ ...n, read: true })));
-  }
-
-  function toggle() {
-    if (open) {
-      close();
-      return;
-    }
-    setOpen(true);
-    if (unread > 0) {
-      setUnread(0);
-      readNotificationsAPI().catch(() => {});
-    }
-  }
-
   return (
     <div className="bell" ref={box}>
-      <button className={open ? 'side-link active' : 'side-link'} onClick={toggle} title={t('Уведомления')}>
+      <button className={open ? 'side-link active' : 'side-link'} onClick={() => setOpen(value => !value)} title={t('Уведомления')} aria-label={t('Уведомления')} aria-expanded={open}>
         <span className="bell-icon">
           <BellIcon />
           {unread > 0 && <span className="bell-badge">{unread > 9 ? '9+' : unread}</span>}
@@ -110,8 +54,8 @@ function NotificationBell({ onToast }) {
             <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
               <div>
                 {n.type === 'mention' && n.tweetId
-                  ? <Link className="mention-link" to={'/tweets/' + n.tweetId} onClick={close}><b>{t(TITLES.mention)}</b></Link>
-                  : <b>{t(TITLES[n.type] ?? n.type)}</b>} {t('от')} {displayUsername(n.from, t)}
+                  ? <Link className="mention-link" to={'/tweets/' + n.tweetId} onClick={close}><b>{t(notificationTitles.mention)}</b></Link>
+                  : <b>{t(notificationTitles[n.type] ?? n.type)}</b>} {t('от')} {displayUsername(n.from, t)}
               </div>
               {n.text && <div className="bell-text">«{n.text}»</div>}
               <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>

@@ -1,122 +1,135 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchReportsAPI, resolveReportAPI } from '../api';
 import { clearCache } from '../cache';
-import Loader from '../components/Loader';
+import CloseIcon from '../components/CloseIcon';
 import { usePreferences } from '../preferences/context';
 import ReportCard from '../reports/ReportCard';
+import { reportReasons, reportTargets } from '../reports/labels';
+import { AdminListState, AdminPager } from './AdminControls';
+import useAdminList from './useAdminList';
 
-export default function ReportsTab() {
+const filters = { status: ['history'] };
+const fetchList = ({ status, page }, signal) => fetchReportsAPI(status ?? 'pending', page, signal);
+
+function ReportDialog({ report, onClose, onResolved }) {
   const { t } = usePreferences();
-  const [view, setView] = useState('pending');
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [reports, setReports] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const dialog = useRef(null);
+  const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const [error, setError] = useState('');
+  const [resolutionNote, setResolutionNote] = useState('');
+  const canResolve = Boolean(resolutionNote.trim()) && !busy;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchReportsAPI(view, page, controller.signal)
-      .then(({ data }) => {
-        if (controller.signal.aborted) return;
-        if (page > data.pages) {
-          setPage(data.pages);
-          return;
-        }
-        setReports(data.reports);
-        setPages(data.pages);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setError('Не удалось загрузить жалобы.');
-        setLoading(false);
-      });
-    return () => controller.abort();
-  }, [view, page, revision]);
+  useEffect(() => { dialog.current.showModal(); }, []);
 
-  function reload() {
-    setError('');
-    setReports([]);
-    setLoading(true);
-    setRevision(value => value + 1);
-  }
-
-  function changeView(next) {
-    if (view === next) return;
-    setNotice('');
-    setError('');
-    setReports([]);
-    setLoading(true);
-    setView(next);
-    setPage(1);
-  }
-
-  function changePage(next) {
-    setNotice('');
-    setError('');
-    setReports([]);
-    setLoading(true);
-    setPage(next);
-  }
-
-  async function resolve(report, action) {
-    if (action === 'remove' && !window.confirm(t('Удалить материал по этой жалобе?'))) return;
+  async function resolve(action) {
+    if (!canResolve) return;
     setBusy(true);
     setError('');
-    setNotice('');
     try {
-      await resolveReportAPI(report.id, action);
+      await resolveReportAPI(report.id, action, resolutionNote.trim());
       if (action === 'remove') clearCache();
-      setNotice(action === 'remove' ? 'Материал удалён' : 'Жалоба отклонена');
-      reload();
+      onResolved(t(action === 'remove' ? 'Материал удалён' : 'Жалоба отклонена'));
+      dialog.current.close();
     } catch (error) {
       if (error.response?.status === 409) {
-        setNotice('Жалоба уже рассмотрена.');
-        reload();
-      } else {
-        setError(error.response?.data?.error || 'Не удалось сохранить решение.');
-      }
+        onResolved(t('Жалоба уже рассмотрена.'));
+        dialog.current.close();
+      } else setError(error.response?.data?.error || 'Не удалось сохранить решение.');
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section className="admin-reports">
-      <div className="list-toolbar" role="group" aria-label={t('Жалобы')}>
-        <button type="button" aria-pressed={view === 'pending'} className={view === 'pending' ? 'btn-main' : ''}
-          onClick={() => changeView('pending')} disabled={busy}>{t('На рассмотрении')}</button>
-        <button type="button" aria-pressed={view === 'history'} className={view === 'history' ? 'btn-main' : ''}
-          onClick={() => changeView('history')} disabled={busy}>{t('История решений')}</button>
+    <dialog ref={dialog} className="composer-dialog admin-dialog" aria-labelledby="admin-report-title"
+      onClose={onClose} onCancel={event => { if (busy) event.preventDefault(); }}>
+      <div className="modal-head">
+        <h2 id="admin-report-title">{t('Жалоба')} #{report.id}</h2>
+        <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть')}
+          onClick={() => dialog.current.close()} disabled={busy}><CloseIcon /></button>
       </div>
-      {notice && <p className="message hint" role="status">{t(notice)}</p>}
-      {error && <div className="message">
-        <p className="error" role="alert">{t(error)}</p>
-        <button type="button" onClick={reload}>{t('Повторить')}</button>
-      </div>}
-      {loading && <Loader />}
-      {!loading && !error && reports.length === 0 && <p className="message hint">{t('Жалоб пока нет')}</p>}
-      {!loading && reports.map(report => (
-        <ReportCard key={report.id} report={report} showReporter>
-          {report.status === 'pending' && (
-            <div className="report-actions">
-              <button type="button" className="btn-outline" onClick={() => resolve(report, 'dismiss')} disabled={busy}>{t('Отклонить жалобу')}</button>
-              <button type="button" className="btn-danger" onClick={() => resolve(report, 'remove')} disabled={busy}>{t('Удалить материал')}</button>
+      <ReportCard report={report} showReporter />
+      <div className="admin-dialog-content">
+        {error && <p className="error" role="alert">{t(error)}</p>}
+        {report.status === 'pending' && (
+          <>
+            <label className="admin-report-note">
+              <span>{t('Пояснение к решению')}</span>
+              <textarea rows={3} maxLength={280} value={resolutionNote} disabled={busy}
+                placeholder={t('Пользователь увидит это пояснение')}
+                onChange={event => setResolutionNote(event.target.value)} />
+            </label>
+            {confirm && <p>{t('Удалить материал по этой жалобе?')}</p>}
+            <div className="admin-dialog-choices">
+              {confirm ? (
+                <>
+                  <button type="button" className="admin-button" onClick={() => setConfirm(false)} disabled={busy}>{t('Отмена')}</button>
+                  <button type="button" className="admin-button btn-danger" onClick={() => resolve('remove')} disabled={!canResolve}>{t('Удалить материал')}</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="admin-button" onClick={() => resolve('dismiss')} disabled={!canResolve}>{t('Отклонить жалобу')}</button>
+                  <button type="button" className="admin-button btn-danger" onClick={() => setConfirm(true)} disabled={!canResolve}>{t('Удалить материал')}</button>
+                </>
+              )}
             </div>
-          )}
-        </ReportCard>
-      ))}
-      {!loading && pages > 1 && (
-        <div className="list-toolbar">
-          <button type="button" onClick={() => changePage(page - 1)} disabled={busy || page <= 1}>{t('← Назад')}</button>
-          <span>{page} {t('из')} {pages}</span>
-          <button type="button" onClick={() => changePage(page + 1)} disabled={busy || page >= pages}>{t('Вперёд →')}</button>
-        </div>
-      )}
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
+export default function ReportsTab({ onToast }) {
+  const { t, language } = usePreferences();
+  const { data, loading, error, page, filter, change, refresh } = useAdminList(fetchList, filters);
+  const [selected, setSelected] = useState(null);
+  const reports = data?.reports ?? [];
+  const history = filter('status') === 'history';
+  const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
+
+  return (
+    <section className="admin-card admin-records" aria-label={t('Жалобы')}>
+      <div className="admin-toolbar admin-report-filters" role="group" aria-label={t('Жалобы')}>
+        <button type="button" className="admin-button" aria-pressed={!history}
+          onClick={() => { if (history) change('status', ''); }}>{t('На рассмотрении')}</button>
+        <button type="button" className="admin-button" aria-pressed={history}
+          onClick={() => { if (!history) change('status', 'history'); }}>{t('История решений')}</button>
+      </div>
+      <div className="admin-record-area" aria-busy={loading}>
+        {(!data || error || !reports.length) && <AdminListState loading={loading} error={error} empty={!reports.length} retry={refresh} />}
+        {!error && reports.length > 0 && (
+          <ul className="admin-report-list" inert={loading}>
+            {reports.map(report => {
+              const time = report.resolvedAt ?? report.createdAt;
+              const moderator = report.moderatorUsername ?? report.moderator?.username;
+              const actor = report.resolvedAt ? moderator : report.reporter?.username;
+              return (
+                <li key={report.id}>
+                  <div className="admin-report-copy">
+                    <strong>{t(reportTargets[report.targetType])} · {t(reportReasons[report.reason])}</strong>
+                    {report.excerpt && <span className="admin-report-preview">{report.excerpt}</span>}
+                    <span className="hint">
+                      <time dateTime={time}>{date.format(new Date(time))}</time>
+                      {actor && ' · @' + actor}
+                      {report.status !== 'pending' && ' · ' + t(report.status === 'removed' ? 'Материал удалён' : 'Отклонена')}
+                    </span>
+                  </div>
+                  <button type="button" className="admin-button" onClick={() => setSelected(report)}
+                    aria-label={t('Подробнее') + ' · #' + report.id}>{t('Подробнее')}</button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      <AdminPager page={page} pages={data?.pages} total={data?.total} loading={loading}
+        onPageChange={value => change('page', value)} />
+      {selected && <ReportDialog report={selected} onClose={() => setSelected(null)} onResolved={message => {
+        onToast(message);
+        refresh();
+      }} />}
     </section>
   );
 }

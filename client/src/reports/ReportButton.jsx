@@ -9,6 +9,7 @@ import { reportReasons } from './labels';
 export default function ReportButton({ targetType, targetId, commentId, disabled }) {
   const { t } = usePreferences();
   const dialog = useRef(null);
+  const reasonInput = useRef(null);
   const titleId = useId();
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -19,6 +20,7 @@ export default function ReportButton({ targetType, targetId, commentId, disabled
     setReason('');
     setError('');
     dialog.current.showModal();
+    reasonInput.current.focus();
   }
 
   async function submit(event) {
@@ -39,16 +41,16 @@ export default function ReportButton({ targetType, targetId, commentId, disabled
 
   return (
     <>
-      <button type="button" className="copy-link-btn" title={t('Пожаловаться')} aria-label={t('Пожаловаться')}
+      <button type="button" className="icon-action" title={t('Пожаловаться')} aria-label={t('Пожаловаться')}
         disabled={disabled || sent} onClick={open}>
         <FlagIcon aria-hidden="true" />
       </button>
       {sent && (
-        <span className="hint" role="status">{t('Жалоба отправлена')} <Link to="/my-reports">{t('Мои жалобы')}</Link></span>
+        <span className="hint report-feedback" role="status">{t('Жалоба отправлена')} <Link to="/my-reports">{t('Мои жалобы')}</Link></span>
       )}
       <dialog ref={dialog} className="composer-dialog report-dialog" aria-labelledby={titleId}
         onCancel={event => { if (busy) event.preventDefault(); }}>
-        <form className="form" onSubmit={submit}>
+        <form className="form report-form" onSubmit={submit}>
           <div className="modal-head">
             <h2 id={titleId}>{t('Пожаловаться')}</h2>
             <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть')}
@@ -57,7 +59,7 @@ export default function ReportButton({ targetType, targetId, commentId, disabled
           <div className="report-dialog-body">
             <label>
               {t('Причина жалобы')}
-              <select value={reason} onChange={event => setReason(event.target.value)} disabled={busy} required>
+              <select ref={reasonInput} value={reason} onChange={event => setReason(event.target.value)} disabled={busy} required>
                 <option value="">{t('Выберите причину')}</option>
                 {Object.entries(reportReasons).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
               </select>

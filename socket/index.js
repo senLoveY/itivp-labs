@@ -5,6 +5,7 @@ const { User } = require('../models');
 let io = null;
 
 const online = new Map();
+const presenceRoom = id => 'presence:' + id;
 
 const initSocket = (server) => {
     io = new Server(server, { cors: { origin: '*' } });
@@ -40,13 +41,25 @@ const initSocket = (server) => {
         console.log(`Socket connected: ${email} (${socket.id})`);
 
         socket.join(`user:${email}`);
+        socket.join(`direct:${userId}`);
 
         const count = online.get(userId) || 0;
         online.set(userId, count + 1);
         if (count === 0) {
-            socket.broadcast.emit('user:online', publicUser());
+            io.to(presenceRoom(userId)).emit('presence:status', { id: userId, online: true });
         }
-        socket.emit('users:online', [...online.keys()]);
+
+        const watched = new Set();
+        socket.on('presence:watch', id => {
+            if (!Number.isInteger(id) || id < 1 || id > 2147483647 || (watched.size >= 64 && !watched.has(id))) return;
+            watched.add(id);
+            socket.join(presenceRoom(id));
+            socket.emit('presence:status', { id, online: online.has(id) });
+        });
+        socket.on('presence:unwatch', id => {
+            if (!watched.delete(id)) return;
+            socket.leave(presenceRoom(id));
+        });
 
         socket.on('tweet:join', (tweetId, ack) => {
             if (!Number.isInteger(tweetId)) {
@@ -82,7 +95,7 @@ const initSocket = (server) => {
                 online.set(userId, left);
             } else {
                 online.delete(userId);
-                io.emit('user:offline', publicUser());
+                io.to(presenceRoom(userId)).emit('presence:status', { id: userId, online: false });
             }
         });
     });
@@ -99,4 +112,4 @@ function updateSocketUsername(email, username) {
     }
 }
 
-module.exports = { initSocket, getIO, updateSocketUsername };
+module.exports = { initSocket, getIO, getOnlineCount: () => online.size, updateSocketUsername };

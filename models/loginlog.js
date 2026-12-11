@@ -10,7 +10,7 @@ module.exports = (sequelize, DataTypes) => {
      * The `models/index` file will call this method automatically.
      */
     static associate(models) {
-      // define association here
+      LoginLog.belongsTo(models.User, { as: 'account', foreignKey: 'userId', constraints: false });
     }
   }
   LoginLog.init({

@@ -15,7 +15,7 @@ import {
 } from '../api';
 import UserAvatar from '../components/UserAvatar';
 import PostTime from './PostTime';
-import { HeartIcon } from '../components/Icons';
+import LikeButton from '../components/LikeButton';
 
 function repliesWord(n) {
   if (n % 10 === 1 && n % 100 !== 11) return 'ответ';
@@ -182,10 +182,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
 
         {!editing && (
           <div className="comment-buttons">
-            <button className={liked ? 'like-btn liked' : 'like-btn'} onClick={like} disabled={busy}>
-              <HeartIcon />
-              {comment.likes}
-            </button>
+            <LikeButton count={comment.likes} liked={Boolean(liked)} onClick={like} disabled={busy} />
             <button onClick={() => toggleReply()} disabled={busy}>{t('Ответить')}</button>
             {user && comment.authorId !== user.id && <ReportButton targetType="comment" targetId={comment._id} disabled={busy} />}
             {canChange && (
@@ -239,14 +236,8 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
                   <MentionText text={reply.text} />
                 </p>
                 <div className="comment-buttons">
-                  <button
-                    className={liked ? 'like-btn liked' : 'like-btn'}
-                    onClick={() => likeReply(reply._id)}
-                    disabled={busy}
-                  >
-                    <HeartIcon />
-                    {reply.likes}
-                  </button>
+                  <LikeButton count={reply.likes} liked={Boolean(liked)}
+                    onClick={() => likeReply(reply._id)} disabled={busy} />
                   <button onClick={() => toggleReply(reply.author)} disabled={busy}>{t('Ответить')}</button>
                   {user && reply.authorId !== user.id && (
                     <ReportButton targetType="reply" targetId={reply._id} commentId={comment._id} disabled={busy} />

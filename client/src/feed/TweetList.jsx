@@ -1,11 +1,13 @@
 import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, likeTweetAPI, fetchCommentCountsAPI, getCurrentUser, pinTweetAPI } from '../api';
+import { flushSync } from 'react-dom';
+import { fetchTweetsAPI, createTweetAPI, updateTweetAPI, deleteTweetAPI, fetchCommentCountsAPI, getCurrentUser, pinTweetAPI } from '../api';
 import { getCache, setCache, clearCache } from '../cache';
 import Loader from '../components/Loader';
 import TweetForm from './TweetForm';
 import TweetItem from './TweetItem';
 import { socket } from '../socket';
+import usePostLikes from '../hooks/usePostLikes';
 
 const PAGE_SIZE = 10;
 
@@ -25,6 +27,8 @@ function TweetList({
   showForm = true,
   showSort = false,
   search = '',
+  postSearch = false,
+  searchFilters,
   onSearchChange,
   onAuthorClick,
   onOpenPost
@@ -45,14 +49,18 @@ function TweetList({
   const [revision, setRevision] = useState(0);
 
   const [fresh, setFresh] = useState([]);
+  const listRef = useRef(null);
 
   const [commentCounts, setCommentCounts] = useState({});
   const requestedCounts = useRef(new Set());
-  const liking = useRef(new Set());
+  const { toggle: toggleLike, isPending: isLikePending } = usePostLikes(
+    (id, reaction) => setTweets(prev => prev.map(tweet => tweet.id === id ? { ...tweet, ...reaction } : tweet)),
+    err => setNotice(t('Не удалось поставить лайк:') + ' ' + errorText(err))
+  );
 
   const loadTweets = useCallback((searchText, signal) => {
     const hiddenKey = mutedIds ? [...mutedIds].sort((a, b) => a - b).join(',') : '';
-    const cacheKey = `${userId}|${following}|${author}|${sort}|${searchText}|${hiddenKey}`;
+    const cacheKey = `${userId}|${following}|${author}|${sort}|${searchText}|${hiddenKey}|${postSearch ? JSON.stringify(searchFilters) : ''}`;
     const cached = mutedIds === null ? null : getCache(cacheKey);
     if (cached) {
       setTweets(cached);
@@ -61,7 +69,7 @@ function TweetList({
       return;
     }
 
-    fetchTweetsAPI({ search: searchText, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: 0 }, signal)
+    fetchTweetsAPI({ search: searchText, scope: postSearch ? 'search' : searchText ? 'content' : undefined, author: author || undefined, ...searchFilters, sort, following: following || undefined, limit: PAGE_SIZE, offset: 0 }, signal)
       .then(res => {
         if (mutedIds !== null) setCache(cacheKey, res.data);
         setTweets(res.data);
@@ -73,13 +81,13 @@ function TweetList({
         setError(err.response?.data?.error || 'Не удалось загрузить твиты. Сервер недоступен.');
         setLoading(false);
       });
-  }, [author, sort, following, userId, mutedIds]);
+  }, [author, sort, following, userId, mutedIds, postSearch, searchFilters]);
 
   function loadMore() {
     if (loading || loadingMore || pinning || !hasMore) return;
     setLoadingMore(true);
 
-    fetchTweetsAPI({ search, author, sort, following: following || undefined, limit: PAGE_SIZE, offset: tweets.length })
+    fetchTweetsAPI({ search, scope: postSearch ? 'search' : search ? 'content' : undefined, author: author || undefined, ...searchFilters, sort, following: following || undefined, limit: PAGE_SIZE, offset: tweets.length })
       .then(res => {
         setTweets(prev => [...prev, ...res.data.filter(t => !prev.some(p => p.id === t.id))]);
         setHasMore(res.data.length === PAGE_SIZE);
@@ -130,10 +138,6 @@ function TweetList({
     return () => clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    document.title = `${t('Твиты (')}${tweets.length})`;
-  }, [tweets.length, t]);
-
   // счётчики комментариев запрашиваются одним запросом для новых твитов в ленте
   useEffect(() => {
     const ids = tweets
@@ -150,12 +154,16 @@ function TweetList({
   useEffect(() => {
     function onNew(tweet) {
       clearCache();
-      if (tweet.authorId === userId || following || author || search || mutedIds === null || mutedIds?.has(tweet.authorId)) return;
+      if (tweet.authorId === userId || following || author || search || postSearch || mutedIds === null || mutedIds?.has(tweet.authorId)) return;
       setFresh(prev => [{ ...tweet, liked: false }, ...prev]);
     }
 
     function onUpdate(tweet) {
       clearCache();
+      if (postSearch) {
+        setRevision(value => value + 1);
+        return;
+      }
       setTweets(prev => prev.map(t => (t.id === tweet.id ? { ...tweet, liked: t.liked, pinned: t.pinned } : t)));
     }
 
@@ -167,6 +175,7 @@ function TweetList({
 
     function onLike({ id, likesCount }) {
       clearCache();
+      if (isLikePending(id)) return;
       setTweets(prev => prev.map(t => (t.id === id ? { ...t, likesCount } : t)));
     }
 
@@ -187,12 +196,16 @@ function TweetList({
       socket.off('tweet:like', onLike);
       socket.off('comment:count', onCommentsCount);
     };
-  }, [author, search, following, userId, mutedIds]);
+  }, [author, search, postSearch, following, userId, mutedIds, isLikePending]);
 
-  function showFresh() {
-    setTweets(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
-    setFresh([]);
-    window.scrollTo(0, 0);
+  function showFresh(event) {
+    flushSync(() => {
+      setTweets(prev => [...fresh.filter(f => !prev.some(p => p.id === f.id)), ...prev]);
+      setFresh([]);
+    });
+    if (event.detail === 0) listRef.current?.focus({ preventScroll: true });
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reducedMotion ? 'instant' : 'smooth' });
   }
 
   async function addTweet(content, hashtags, imageFiles) {
@@ -252,27 +265,6 @@ function TweetList({
     }
   }
 
-  async function likeTweet(id) {
-    if (liking.current.has(id)) return;
-    liking.current.add(id);
-
-    const old = tweets.find(t => t.id === id);
-    const liked = !old.liked;
-
-    setTweets(prev => prev.map(t => (t.id === id ? { ...t, liked, likesCount: t.likesCount + (liked ? 1 : -1) } : t)));
-
-    try {
-      const res = await likeTweetAPI(id);
-      clearCache();
-      setTweets(prev => prev.map(t => (t.id === id ? { ...t, liked: res.data.liked, likesCount: res.data.likesCount } : t)));
-    } catch (err) {
-      setTweets(prev => prev.map(t => (t.id === id ? { ...t, liked: old.liked, likesCount: old.likesCount } : t)));
-      setNotice(t('Не удалось поставить лайк:') + ' ' + errorText(err));
-    } finally {
-      liking.current.delete(id);
-    }
-  }
-
   function canChange(tweet) {
     return tweet.authorId === user?.id || user?.role === 'admin';
   }
@@ -307,7 +299,15 @@ function TweetList({
   }
 
   return (
-    <div className={embedded ? undefined : 'feed'}>
+    <div ref={listRef} tabIndex={-1} className={embedded ? undefined : 'feed'}>
+      <div className="fresh-popover" aria-live="polite">
+        {fresh.length > 0 && (
+          <button type="button" className="fresh-popover-button" onClick={showFresh}>
+            <span className="fresh-popover-arrow" aria-hidden="true">↑</span>
+            <span>{t('Новые посты (')}{fresh.length})</span>
+          </button>
+        )}
+      </div>
       {header}
 
       {(title || showSort) && (
@@ -324,12 +324,6 @@ function TweetList({
       )}
 
       {showForm && <TweetForm username={username} sending={sending} onAdd={addTweet} />}
-
-      {fresh.length > 0 && (
-        <button className="fresh-btn" onClick={showFresh}>
-          {t('Новые посты (')}{fresh.length})
-        </button>
-      )}
 
       {search && (
         <p className="hint search-info">
@@ -357,7 +351,7 @@ function TweetList({
           canReport={Boolean(userId) && tweet.authorId !== userId}
           canChange={canChange(tweet)}
           commentsCount={commentCounts[tweet.id]}
-          onLike={likeTweet}
+          onLike={() => toggleLike(tweet)}
           onTogglePin={author && tweet.authorId === userId ? () => togglePin(tweet) : undefined}
           pinning={pinning || loading || loadingMore}
           onDelete={deleteTweet}
