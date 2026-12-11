@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchChatsAPI, searchPeopleAPI } from '../api';
 import Loader from '../components/Loader';
@@ -29,16 +29,19 @@ export default function ChatInbox({ userId, activePeerId, active = true, onSelec
   const [loadingMore, setLoadingMore] = useState(false);
   const [value, setValue] = useState('');
   const query = value.trim();
+  const pages = useRef(1);
 
   useMessageRefresh(async signal => {
     try {
-      const { data } = await fetchChatsAPI(undefined, signal);
-      if (signal.aborted) return;
-      setResults(previous => ({
-        chats: previous ? combineChats(previous.chats, data.chats) : data.chats,
-        hasMore: data.hasMore && (previous?.loadedOlder ? previous.hasMore : true),
-        loadedOlder: previous?.loadedOlder ?? false
-      }));
+      let chats = [];
+      let hasMore = true;
+      for (let page = 0; page < pages.current && hasMore; page++) {
+        const { data } = await fetchChatsAPI(chats.at(-1)?.lastMessageId, signal);
+        if (signal.aborted) return;
+        chats = combineChats(chats, data.chats);
+        hasMore = data.hasMore;
+      }
+      setResults({ chats, hasMore });
       setError(false);
     } catch {
       if (!signal.aborted) setError(true);
@@ -64,8 +67,9 @@ export default function ChatInbox({ userId, activePeerId, active = true, onSelec
 
   function retry() {
     setError(false);
+    pages.current = 1;
     fetchChatsAPI()
-      .then(({ data }) => setResults({ ...data, loadedOlder: false }))
+      .then(({ data }) => setResults(data))
       .catch(() => setError(true));
   }
 
@@ -75,8 +79,9 @@ export default function ChatInbox({ userId, activePeerId, active = true, onSelec
     setMoreError(false);
     try {
       const { data } = await fetchChatsAPI(results.chats.at(-1).lastMessageId);
+      pages.current += 1;
       setResults(previous => ({
-        chats: combineChats(previous.chats, data.chats), hasMore: data.hasMore, loadedOlder: true
+        chats: combineChats(previous.chats, data.chats), hasMore: data.hasMore
       }));
     } catch {
       setMoreError(true);
@@ -132,7 +137,7 @@ export default function ChatInbox({ userId, activePeerId, active = true, onSelec
                             {(new Date(chat.createdAt).toDateString() === new Date().toDateString() ? time : date).format(new Date(chat.createdAt))}
                           </time>
                         </span>
-                        <span className="chat-preview">{chat.senderId === userId ? t('Вы:') + ' ' : ''}{chat.text || (chat.hasImage && t('Фото'))}</span>
+                        <span className="chat-preview">{chat.senderId === userId ? t('Вы:') + ' ' : ''}{chat.deletedAt ? t('Сообщение удалено') : chat.text || (chat.hasImage && t('Фото'))}</span>
                       </span>
                     </ConversationLink>
                   </li>

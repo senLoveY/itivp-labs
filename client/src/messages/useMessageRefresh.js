@@ -9,36 +9,44 @@ export function useMessageRefresh(refresh, peerId, enabled = true) {
     if (!enabled) return;
     let timer;
     let controller;
+    let pendingHistory = false;
 
     function run(opening = false) {
       controller?.abort();
       controller = new AbortController();
-      void onRefresh(controller.signal, opening);
+      const history = pendingHistory || opening;
+      pendingHistory = false;
+      void onRefresh(controller.signal, opening, history);
     }
 
     function schedule(event) {
       if (event?.peerId && peerId && event.peerId !== peerId) return;
+      pendingHistory ||= Boolean(event?.history);
       clearTimeout(timer);
       timer = setTimeout(run, 45);
     }
 
+    function reconnect() {
+      schedule({ history: true });
+    }
+
     function onVisibility() {
-      if (!document.hidden) schedule();
+      if (!document.hidden) reconnect();
     }
 
     run(true);
     socket.on('messages:changed', schedule);
-    socket.on('connect', schedule);
-    window.addEventListener('focus', schedule);
-    window.addEventListener('online', schedule);
+    socket.on('connect', reconnect);
+    window.addEventListener('focus', reconnect);
+    window.addEventListener('online', reconnect);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       clearTimeout(timer);
       controller?.abort();
       socket.off('messages:changed', schedule);
-      socket.off('connect', schedule);
-      window.removeEventListener('focus', schedule);
-      window.removeEventListener('online', schedule);
+      socket.off('connect', reconnect);
+      window.removeEventListener('focus', reconnect);
+      window.removeEventListener('online', reconnect);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [peerId, enabled]);

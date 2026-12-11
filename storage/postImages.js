@@ -88,11 +88,13 @@ function readImage(image) {
 }
 
 async function removeImage(image) {
-    if (!image || !client) return;
+    if (!image || !client) return false;
     try {
         await client.send(new DeleteObjectCommand({ Bucket: bucketFor(image), Key: image.key }));
+        return true;
     } catch (error) {
         console.error('Could not remove stored image:', error.name);
+        return false;
     }
 }
 

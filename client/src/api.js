@@ -110,6 +110,11 @@ export const unmuteUserAPI = id => api.delete('/profile/muted/' + id);
 
 export const fetchChatsAPI = (before, signal) => api.get('/messages', { params: { before }, signal });
 export const fetchUnreadChatsAPI = signal => api.get('/messages/unread', { signal });
+const chatMessagePath = (peerId, messageId = '') => '/messages/with/' + peerId + '/messages' + (messageId ? '/' + messageId : '');
+export const fetchChatMessagesAPI = (peerId, ids, signal) =>
+  api.get(chatMessagePath(peerId), { params: { ids: ids.join(',') }, signal });
+export const editChatMessageAPI = (peerId, messageId, text) => api.patch(chatMessagePath(peerId, messageId), { text });
+export const deleteChatMessageAPI = (peerId, messageId, scope) => api.delete(chatMessagePath(peerId, messageId), { params: { scope } });
 export const fetchChatAPI = (peerId, params, signal) => api.get('/messages/with/' + peerId, { params, signal });
 export const sendMessageAPI = (peerId, data, image) => {
   if (!image) return api.post('/messages/with/' + peerId, data);

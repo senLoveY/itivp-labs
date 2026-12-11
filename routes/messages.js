@@ -4,7 +4,7 @@ const { pipeline } = require('node:stream/promises');
 const multer = require('multer');
 const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
 const { Op, QueryTypes } = require('sequelize');
-const { DirectChat, DirectMessage, Follow, MessageBlock, User, sequelize } = require('../models');
+const { DirectChat, DirectMessage, DirectMessageHide, Follow, MessageBlock, User, sequelize } = require('../models');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { getIO } = require('../socket');
 
@@ -31,28 +31,43 @@ function parseMessageUpload(req, res, next) {
     });
 }
 
-function publicMessage(record, quoted) {
+function notHidden(alias, userId) {
+    return `NOT EXISTS (
+        SELECT 1 FROM "DirectMessageHides" AS hide
+        WHERE hide."messageId" = ${alias}.id AND hide."userId" = ${userId}
+    )`;
+}
+
+function visibleMessages(userId, where) {
+    return { ...where, [Op.and]: sequelize.literal(notHidden('"DirectMessage"', sequelize.escape(userId))) };
+}
+
+function publicMessage(record, quoted, hidden) {
     const { chatId, image, replyToId, ...message } = record.toJSON();
     return {
         ...message,
-        image: image ? { width: image.width, height: image.height } : null,
-        reply: quoted ? {
+        text: message.deletedAt ? '' : message.text,
+        image: image && !message.deletedAt ? { width: image.width, height: image.height } : null,
+        reply: quoted && !message.deletedAt ? {
             id: quoted.id,
             senderId: quoted.senderId,
-            text: quoted.text.slice(0, 150),
-            hasImage: Boolean(quoted.image)
+            text: hidden || quoted.deletedAt ? '' : quoted.text.slice(0, 150),
+            hasImage: !hidden && !quoted.deletedAt && Boolean(quoted.image),
+            deleted: Boolean(quoted.deletedAt),
+            hidden
         } : null
     };
 }
 
-async function publicMessages(records, chatId) {
+async function publicMessages(records, chatId, userId) {
     const ids = [...new Set(records.map(message => message.replyToId).filter(Boolean))];
-    const quoted = ids.length ? await DirectMessage.findAll({
-        where: { chatId, id: ids },
-        attributes: ['id', 'senderId', 'text', 'image']
-    }) : [];
+    const [quoted, hides] = ids.length ? await Promise.all([
+        DirectMessage.findAll({ where: { chatId, id: ids }, attributes: ['id', 'senderId', 'text', 'image', 'deletedAt'] }),
+        DirectMessageHide.findAll({ where: { messageId: ids, userId }, attributes: ['messageId'] })
+    ]) : [[], []];
     const byId = new Map(quoted.map(message => [message.id, message]));
-    return records.map(message => publicMessage(message, byId.get(message.replyToId)));
+    const hiddenIds = new Set(hides.map(hide => hide.messageId));
+    return records.map(message => publicMessage(message, byId.get(message.replyToId), hiddenIds.has(message.replyToId)));
 }
 
 router.use(verifyToken, isNotBanned, (req, res, next) => {
@@ -106,16 +121,17 @@ async function lockAccounts(userId, peerId, transaction) {
     });
 }
 
-function emitChange(userId, peerId) {
+function emitChange(userId, peerId, { local = false, history = false } = {}) {
     const io = getIO();
-    io?.to('direct:' + userId).emit('messages:changed', { peerId });
-    io?.to('direct:' + peerId).emit('messages:changed', { peerId: userId });
+    io?.to('direct:' + userId).emit('messages:changed', { peerId, history });
+    if (!local) io?.to('direct:' + peerId).emit('messages:changed', { peerId: userId, history });
 }
 
 const chatParticipant = '(chat."lowUserId" = :userId OR chat."highUserId" = :userId)';
 const chatUnread = `EXISTS (
     SELECT 1 FROM "DirectMessages" AS incoming
     WHERE incoming."chatId" = chat.id AND incoming."senderId" <> :userId
+      AND incoming."deletedAt" IS NULL AND ${notHidden('incoming', ':userId')}
       AND incoming.id > CASE WHEN chat."lowUserId" = :userId THEN chat."lowReadId" ELSE chat."highReadId" END
 )`;
 
@@ -125,10 +141,17 @@ router.get('/', async (req, res) => {
     const chats = await sequelize.query(`
         SELECT account.id AS "peerId", account.username, account.status,
                account.avatar IS NOT NULL AS "hasAvatar", latest.id AS "lastMessageId",
-               latest.text, latest."senderId", latest."createdAt", latest.image IS NOT NULL AS "hasImage",
+               latest.text, latest."senderId", latest."createdAt", latest."deletedAt",
+               (latest.image IS NOT NULL AND latest."deletedAt" IS NULL) AS "hasImage",
                ${chatUnread} AS unread
         FROM "DirectChats" AS chat
-        JOIN "DirectMessages" AS latest ON latest.id = chat."lastMessageId"
+        JOIN LATERAL (
+            SELECT message.id, message.text, message."senderId", message."createdAt", message."deletedAt", message.image
+            FROM "DirectMessages" AS message
+            WHERE message."chatId" = chat.id AND message.id <= chat."lastMessageId"
+              AND ${notHidden('message', ':userId')}
+            ORDER BY message.id DESC LIMIT 1
+        ) AS latest ON TRUE
         JOIN "Users" AS account ON account.id = CASE
             WHEN chat."lowUserId" = :userId THEN chat."highUserId" ELSE chat."lowUserId" END
         WHERE ${chatParticipant} ${before === null ? '' : 'AND latest.id < :before'}
@@ -193,24 +216,24 @@ router.get('/with/:peerId', async (req, res) => {
     const fields = readFields(chat, userId);
     const receipts = { ownReadId: chat[fields.own], peerReadId: chat[fields.peer] };
     const firstUnread = openUnread ? await DirectMessage.findOne({
-        where: { chatId: chat.id, senderId: peerId, id: { [Op.gt]: receipts.ownReadId } },
+        where: visibleMessages(userId, { chatId: chat.id, senderId: peerId, deletedAt: null, id: { [Op.gt]: receipts.ownReadId } }),
         attributes: ['id'], order: [['id', 'ASC']]
     }) : null;
     const anchorId = around ?? firstUnread?.id;
     if (anchorId) {
         const [earlier, later] = await Promise.all([
             DirectMessage.findAll({
-                where: { chatId: chat.id, id: { [Op.lt]: anchorId } }, order: [['id', 'DESC']], limit: CONTEXT_BEFORE + 1
+                where: visibleMessages(userId, { chatId: chat.id, id: { [Op.lt]: anchorId } }), order: [['id', 'DESC']], limit: CONTEXT_BEFORE + 1
             }),
             DirectMessage.findAll({
-                where: { chatId: chat.id, id: { [Op.gte]: anchorId } }, order: [['id', 'ASC']], limit: PAGE_SIZE + 1
+                where: visibleMessages(userId, { chatId: chat.id, id: { [Op.gte]: anchorId } }), order: [['id', 'ASC']], limit: PAGE_SIZE + 1
             })
         ]);
         if (later[0]?.id !== anchorId) return res.sendStatus(404);
         const page = [...earlier.slice(0, CONTEXT_BEFORE).reverse(), ...later.slice(0, PAGE_SIZE)];
         return res.json({
             peer: peerInfo(peer), ...access, ...receipts,
-            messages: await publicMessages(page, chat.id),
+            messages: await publicMessages(page, chat.id, userId),
             hasMore: earlier.length > CONTEXT_BEFORE,
             hasNewer: later.length > PAGE_SIZE,
             firstUnreadId: firstUnread?.id ?? null
@@ -221,14 +244,14 @@ router.get('/with/:peerId', async (req, res) => {
     if (after !== null) where.id = { [Op.gt]: after };
     if (before !== null) where.id = { [Op.lt]: before };
     const messages = await DirectMessage.findAll({
-        where,
+        where: visibleMessages(userId, where),
         order: [['id', after === null ? 'DESC' : 'ASC']],
         limit: PAGE_SIZE + 1
     });
     const page = messages.slice(0, PAGE_SIZE);
     res.json({
         peer: peerInfo(peer), ...access, ...receipts,
-        messages: await publicMessages(after === null ? page.reverse() : page, chat.id),
+        messages: await publicMessages(after === null ? page.reverse() : page, chat.id, userId),
         hasMore: messages.length > PAGE_SIZE
     });
 });
@@ -265,12 +288,12 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
                 const previous = await DirectMessage.findOne({
                     where: { chatId: chat.id, senderId: userId, clientId }, transaction
                 });
-                if (previous) return previous.text === content && previous.image?.hash === hash && previous.replyToId === replyId
+                if (previous) return !previous.deletedAt && previous.text === content && previous.image?.hash === hash && previous.replyToId === replyId
                     ? { status: 200, message: previous } : { status: 409 };
             }
             if (!(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
             const quoted = replyId && chat && await DirectMessage.findOne({
-                where: { id: replyId, chatId: chat.id }, attributes: ['id'], transaction
+                where: visibleMessages(userId, { id: replyId, chatId: chat.id, deletedAt: null }), attributes: ['id'], transaction
             });
             if (replyId && !quoted) return { status: 404 };
             if (buffer) {
@@ -301,8 +324,81 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
     if (result.status === 404) return res.status(404).json({ error: 'Сообщение для ответа недоступно.' });
     if (result.status === 409) return res.status(409).json({ error: 'Не удалось повторить отправку сообщения.' });
     if (result.status === 201) emitChange(userId, peerId);
-    const [message] = await publicMessages([result.message], result.message.chatId);
+    const [message] = await publicMessages([result.message], result.message.chatId, userId);
     res.status(result.status).json(message);
+});
+
+router.get('/with/:peerId/messages', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const ids = typeof req.query.ids === 'string' ? req.query.ids.split(',').map(id => readId(id)) : [];
+    if (!peerId || peerId === userId || !ids.length || ids.length > 100 || ids.includes(null)) return res.sendStatus(400);
+    const chat = await DirectChat.findOne({ where: pair(userId, peerId), attributes: ['id'] });
+    if (!chat) return res.json({ messages: [] });
+    const records = await DirectMessage.findAll({ where: visibleMessages(userId, { chatId: chat.id, id: ids }) });
+    res.json({ messages: await publicMessages(records, chat.id, userId) });
+});
+
+router.patch('/with/:peerId/messages/:messageId', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const messageId = readId(req.params.messageId);
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim() : null;
+    if (!peerId || peerId === userId || !messageId || text === null || text.length > 2000 || text.includes('\0')) {
+        return res.sendStatus(400);
+    }
+    const result = await sequelize.transaction(async transaction => {
+        const accounts = await lockAccounts(userId, peerId, transaction);
+        const sender = accounts.find(account => account.id === userId);
+        const peer = accounts.find(account => account.id === peerId);
+        if (!sender || sender.isBanned || !peer) return { status: 404 };
+        const chat = await DirectChat.findOne({ where: pair(userId, peerId), transaction, lock: transaction.LOCK.UPDATE });
+        if (!chat) return { status: 404 };
+        const message = await DirectMessage.findOne({
+            where: visibleMessages(userId, { id: messageId, chatId: chat.id, deletedAt: null }),
+            transaction, lock: transaction.LOCK.UPDATE
+        });
+        if (!message) return { status: 404 };
+        if (message.senderId !== userId || !(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
+        if (!text && !message.image) return { status: 400 };
+        const changed = text !== message.text;
+        if (changed) await message.update({ text, editedAt: new Date() }, { transaction });
+        return { status: 204, changed };
+    });
+    if (result.changed) emitChange(userId, peerId, { history: true });
+    res.sendStatus(result.status);
+});
+
+router.delete('/with/:peerId/messages/:messageId', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const messageId = readId(req.params.messageId);
+    const { scope } = req.query;
+    if (!peerId || peerId === userId || !messageId || !['me', 'everyone'].includes(scope)) return res.sendStatus(400);
+    const result = await sequelize.transaction(async transaction => {
+        const accounts = await lockAccounts(userId, peerId, transaction);
+        if (accounts.length !== 2 || accounts.find(account => account.id === userId).isBanned) return { status: 404 };
+        const chat = await DirectChat.findOne({ where: pair(userId, peerId), transaction, lock: transaction.LOCK.UPDATE });
+        if (!chat) return { status: 404 };
+        const message = await DirectMessage.findOne({
+            where: { id: messageId, chatId: chat.id }, transaction, lock: transaction.LOCK.UPDATE
+        });
+        if (!message) return { status: 404 };
+        if (scope === 'me') {
+            await DirectMessageHide.bulkCreate([{ userId, messageId }], { ignoreDuplicates: true, transaction });
+        } else {
+            if (message.senderId !== userId) return { status: 403 };
+            if (!message.deletedAt) {
+                await message.update({ text: '', reactions: {}, editedAt: null, deletedAt: new Date() }, { transaction });
+            }
+        }
+        return { status: 204, image: scope === 'everyone' ? message.image : null };
+    });
+    if (result.status === 204) emitChange(userId, peerId, { history: true, local: scope === 'me' });
+    if (result.image && await removeImage(result.image)) {
+        await DirectMessage.update({ image: null }, { where: { id: messageId } });
+    }
+    res.sendStatus(result.status);
 });
 
 router.get('/with/:peerId/images/:messageId', async (req, res) => {
@@ -313,7 +409,7 @@ router.get('/with/:peerId/images/:messageId', async (req, res) => {
 
     const chat = await DirectChat.findOne({ where: pair(userId, peerId), attributes: ['id'] });
     if (!chat) return res.sendStatus(404);
-    const message = await DirectMessage.findOne({ where: { id: messageId, chatId: chat.id }, attributes: ['image'] });
+    const message = await DirectMessage.findOne({ where: visibleMessages(userId, { id: messageId, chatId: chat.id, deletedAt: null }), attributes: ['image'] });
     if (!message?.image) return res.sendStatus(404);
     try {
         const image = message.image;
@@ -346,7 +442,7 @@ router.patch('/with/:peerId/reactions/:messageId', async (req, res) => {
         if (emoji !== null && !(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
 
         const message = await DirectMessage.findOne({
-            where: { id: messageId, chatId: chat.id }, transaction, lock: transaction.LOCK.UPDATE
+            where: visibleMessages(userId, { id: messageId, chatId: chat.id, deletedAt: null }), transaction, lock: transaction.LOCK.UPDATE
         });
         if (!message) return { status: 404 };
         const reactions = { ...message.reactions };
@@ -375,7 +471,7 @@ router.patch('/with/:peerId/read', async (req, res) => {
         });
         if (!chat) return null;
         const message = await DirectMessage.findOne({
-            where: { id: messageId, chatId: chat.id, senderId: peerId }, attributes: ['id'], transaction
+            where: visibleMessages(userId, { id: messageId, chatId: chat.id, senderId: peerId, deletedAt: null }), attributes: ['id'], transaction
         });
         if (!message) return null;
 

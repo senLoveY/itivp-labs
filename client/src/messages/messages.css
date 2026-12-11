@@ -677,3 +677,64 @@ button.chat-quote:hover {
   outline: 2px solid var(--text-secondary);
   outline-offset: 2px;
 }
+
+.chat-message-menu {
+  grid-template-columns: 1fr;
+  width: min(185px, calc(100% - 16px));
+}
+
+.chat-message-menu button {
+  padding: 5px 10px;
+  font-size: 13px;
+  text-align: start;
+}
+
+.chat-message-menu button:is(:hover, :focus-visible) {
+  background: var(--panel-muted);
+}
+
+.chat-message[data-deleted='true'] .chat-bubble {
+  background: var(--raised);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.chat-tombstone {
+  font-style: italic;
+}
+
+.chat-action-dialog {
+  box-sizing: border-box;
+  width: min(360px, calc(100% - 32px));
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.chat-action-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.chat-action-dialog form {
+  display: grid;
+  gap: 12px;
+}
+
+.chat-action-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.chat-action-dialog p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.chat-action-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}

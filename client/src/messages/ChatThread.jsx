@@ -44,6 +44,9 @@ function ChatEmojiPicker({ panelRef, label, options, selected, onSelect, anchore
 
 function ChatQuote({ reply, userId, username, onClick }) {
   const { t } = usePreferences();
+  if (reply.hidden || reply.deleted) {
+    return <div className="chat-quote"><span>{t(reply.hidden ? 'Сообщение скрыто' : 'Сообщение удалено')}</span></div>;
+  }
   const contents = (
     <>
       <strong>{reply.senderId === userId ? t('Вы') : '@' + username}</strong>
@@ -62,7 +65,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const { drafts, changeDraft } = useContext(ChatDraftsContext);
   const draft = drafts[peerId] ?? '';
   const thread = useThread(peerId, active);
-  const { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
+  const { chat, outbox, send, react, changeMessage, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
     unreadStart, openingVersion, markRead, reload, changingBlock, toggleBlock } = thread;
   const { createURL, releaseURL } = useObjectURLs();
   const [attachment, setAttachment] = useState(null);
@@ -70,14 +73,22 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const [reply, setReply] = useState(null);
   const [highlighted, setHighlighted] = useState(null);
   const [picker, setPicker] = useState(null);
+  const [action, setAction] = useState(null);
+  const [editText, setEditText] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
+  const actionDialog = useRef(null);
   const photoInput = useRef(null);
   const textInput = useRef(null);
   const pickerPanel = useRef(null);
   const pickerTrigger = useRef(null);
   const threadElement = useRef(null);
-  const selectedReaction = typeof picker === 'number'
-    ? chat?.messages.find(message => message.id === picker)?.reactions?.[userId]
-    : undefined;
+  const actionsId = typeof picker === 'string' && picker.startsWith('actions:') ? Number(picker.slice(8)) : null;
+  const actionMessage = chat?.messages.find(message => message.id === actionsId);
+  const replyOriginal = chat?.messages.find(message => message.id === reply?.id);
+  const replyPreview = !reply ? null : replyOriginal
+    ? { ...reply, text: replyOriginal.text.slice(0, 150), deleted: Boolean(replyOriginal.deletedAt) }
+    : { ...reply, hidden: true };
+  const reactionMessage = typeof picker === 'number' ? chat?.messages.find(message => message.id === picker) : null;
   const [nearBottom, setNearBottom] = useState(true);
   const [visible, setVisible] = useState(() => !document.hidden);
   const area = useRef(null);
@@ -86,7 +97,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const initialPosition = useRef(0);
   const requestedMessage = useRef(null);
   const renderedMessages = chat?.messages;
-  const lastIncoming = chat?.messages.findLast(message => message.senderId === peerId)?.id ?? 0;
+  const lastIncoming = chat?.messages.findLast(message => message.senderId === peerId && !message.deletedAt)?.id ?? 0;
   const sending = outbox.some(message => message.sending);
 
   function focusMessage(viewport, row, id) {
@@ -148,7 +159,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId, chat?.newerAvailable]);
 
   useLayoutEffect(() => {
-    if (typeof picker !== 'number' || !active) return;
+    if (picker === null || picker === 'draft' || !active) return;
     const root = threadElement.current;
     const viewport = area.current;
     const anchor = pickerTrigger.current;
@@ -214,8 +225,8 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   }
 
   async function showOlder() {
-    const firstId = chat.messages[0].id;
-    const row = area.current?.querySelector('[data-message-id="' + firstId + '"]');
+    const firstId = chat.messages[0]?.id;
+    const row = firstId && area.current?.querySelector('[data-message-id="' + firstId + '"]');
     if (row) olderAnchor.current = { firstId, top: row.getBoundingClientRect().top };
     if (!await loadOlder()) olderAnchor.current = null;
   }
@@ -261,6 +272,34 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     };
   }, [picker]);
 
+  useEffect(() => {
+    const dialog = actionDialog.current;
+    if (!action || !active) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [action, active]);
+
+  function openAction(message, scope) {
+    setPicker(null);
+    setEditText(message.text);
+    setAction({ message, scope });
+  }
+
+  async function submitAction(event) {
+    event.preventDefault();
+    if (!action || busyAction) return;
+    const { message, scope } = action;
+    setBusyAction(true);
+    try {
+      if (await changeMessage(message.id, { scope, text: editText })) {
+        if (scope && reply?.id === message.id) setReply(null);
+      }
+      setAction(null);
+    } finally {
+      setBusyAction(false);
+    }
+  }
+
   function selectPhoto(event) {
     const file = event.target.files[0];
     event.target.value = '';
@@ -293,7 +332,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   function chooseEmoji(emoji) {
     setPicker(null);
     if (picker !== 'draft') {
-      void react(picker, selectedReaction === emoji ? null : emoji);
+      void react(picker, reactionMessage?.reactions?.[userId] === emoji ? null : emoji);
       pickerTrigger.current?.focus({ preventScroll: true });
       return;
     }
@@ -314,6 +353,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   function submit(event) {
     event.preventDefault();
     const text = draft.trim();
+    const validReply = replyOriginal && !replyOriginal.deletedAt;
     if (!chat?.canSend || sending || loadingWindow || (!text && !attachment) || text.length > 2000) return;
     shouldFollow.current = true;
     setNearBottom(true);
@@ -324,7 +364,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     setReply(null);
     void dispatch({
       text, clientId: crypto.randomUUID(), createdAt: new Date().toISOString(), senderId: userId,
-      imageFile: attachment?.file, preview: attachment?.preview, reply
+      imageFile: attachment?.file, preview: attachment?.preview, reply: validReply ? reply : null
     });
   }
 
@@ -372,7 +412,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                 const previousDate = index ? date.format(new Date(messages[index - 1].createdAt)) : null;
                 return (
                   <li key={message.id ?? message.clientId} className={mine ? 'chat-message mine' : 'chat-message'}
-                    data-message-id={message.id} data-highlighted={highlighted === message.id}>
+                    data-message-id={message.id} data-deleted={Boolean(message.deletedAt)} data-highlighted={highlighted === message.id}>
                     {currentDate !== previousDate && <span className="chat-date">{currentDate}</span>}
                     {message.id === unreadStart && <span className="chat-unread-divider">{t('Непрочитанные')}</span>}
                     <div className="chat-message-row">
@@ -382,10 +422,11 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                         {(message.image || message.preview) && (
                           <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview} />
                         )}
-                        {message.text && <p>{message.text}</p>}
+                        {message.deletedAt ? <p className="chat-tombstone">{t('Сообщение удалено')}</p> : message.text && <p>{message.text}</p>}
                         <div className="chat-message-meta">
                           <time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
-                          {mine && (
+                          {message.editedAt && <span>{t('Изменено')}</span>}
+                          {mine && !message.deletedAt && (
                             <span>{t(message.sending ? 'Отправляется…' : message.error ? 'Ошибка отправки'
                               : message.id <= chat.peerReadId ? 'Прочитано' : 'Отправлено')}</span>
                           )}
@@ -406,9 +447,9 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                           </div>
                         )}
                       </div>
-                      {message.id && chat.canSend && (
+                      {message.id && (
                         <div className="chat-message-tools">
-                          <button type="button" className="chat-reaction-action" aria-label={t('Поставить реакцию')}
+                          {chat.canSend && !message.deletedAt && <><button type="button" className="chat-reaction-action" aria-label={t('Поставить реакцию')}
                             title={t('Поставить реакцию')} aria-expanded={picker === message.id}
                             onClick={event => togglePicker(message.id, event)}><ChatToolIcon /></button>
                           <button type="button" className="chat-reaction-action" aria-label={t('Ответить')}
@@ -416,6 +457,14 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
                               strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <path d="m10 5-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2" />
+                            </svg>
+                          </button></>}
+                          <button type="button" className="chat-reaction-action chat-actions-trigger"
+                            aria-label={t('Действия с сообщением')} title={t('Действия с сообщением')}
+                            aria-expanded={actionsId === message.id}
+                            onClick={event => togglePicker('actions:' + message.id, event)}>
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
                             </svg>
                           </button>
                         </div>
@@ -440,9 +489,9 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
           )}
           {chat.canSend ? (
             <form className="chat-composer" onSubmit={submit}>
-              {reply && (
+              {replyPreview && (
                 <div className="chat-reply-preview">
-                  <ChatQuote reply={reply} userId={userId} username={chat.peer.username} />
+                  <ChatQuote reply={replyPreview} userId={userId} username={chat.peer.username} />
                   <button type="button" aria-label={t('Убрать цитату')} onClick={() => setReply(null)}><CloseIcon /></button>
                 </div>
               )}
@@ -477,12 +526,47 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
               )}
             </form>
           ) : <p className="hint chat-composer-notice">{t('Сейчас этому пользователю нельзя написать.')}</p>}
-          {typeof picker === 'number' && chat.canSend && (
+          {actionMessage && (
+            <section ref={pickerPanel} tabIndex={-1} aria-label={t('Действия с сообщением')}
+              className="chat-emoji-picker chat-reaction-picker chat-message-menu">
+              {actionMessage.senderId === userId && chat.canSend && !actionMessage.deletedAt && (
+                <button type="button" onClick={() => openAction(actionMessage, null)}>{t('Изменить')}</button>
+              )}
+              <button type="button" disabled={busyAction} onClick={async () => {
+                setPicker(null);
+                if (await changeMessage(actionMessage.id, { scope: 'me' }) && reply?.id === actionMessage.id) setReply(null);
+              }}>{t('Удалить у себя')}</button>
+              {actionMessage.senderId === userId && !actionMessage.deletedAt && (
+                <button type="button" onClick={() => openAction(actionMessage, 'everyone')}>{t('Удалить у всех')}</button>
+              )}
+            </section>
+          )}
+          {reactionMessage && !reactionMessage.deletedAt && chat.canSend && (
             <ChatEmojiPicker panelRef={pickerPanel} options={REACTIONS} label={t('Выбрать реакцию')}
-              selected={selectedReaction} onSelect={chooseEmoji} anchored />
+              selected={reactionMessage.reactions?.[userId]} onSelect={chooseEmoji} anchored />
           )}
         </>
       )}
+      <dialog ref={actionDialog} className="chat-action-dialog"
+        aria-label={t(action?.scope ? 'Удалить у всех' : 'Изменить сообщение')}
+        onCancel={event => { event.preventDefault(); if (!busyAction) setAction(null); }}>
+        {action && (
+          <form onSubmit={submitAction}>
+            <strong>{t(action.scope ? 'Удалить у всех' : 'Изменить сообщение')}</strong>
+            {action.scope
+              ? <p>{t('Сообщение исчезнет у обоих участников чата.')}</p>
+              : <textarea aria-label={t('Сообщение')} autoFocus rows={3} maxLength={2000}
+                  value={editText} onChange={event => setEditText(event.target.value)} />}
+            <div className="chat-action-dialog-buttons">
+              <button className="btn-outline" type="button" disabled={busyAction} onClick={() => setAction(null)}>{t('Отмена')}</button>
+              <button className="btn-main" type="submit"
+                disabled={busyAction || (!action.scope && !editText.trim() && !action.message.image)}>
+                {t(action.scope ? 'Удалить' : 'Сохранить')}
+              </button>
+            </div>
+          </form>
+        )}
+      </dialog>
     </section>
   );
 }

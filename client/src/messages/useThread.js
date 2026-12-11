@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { blockMessagesAPI, fetchChatAPI, markChatReadAPI, reactToMessageAPI, sendMessageAPI, unblockMessagesAPI } from '../api';
+import { blockMessagesAPI, deleteChatMessageAPI, editChatMessageAPI, fetchChatAPI, fetchChatMessagesAPI, markChatReadAPI, reactToMessageAPI, sendMessageAPI, unblockMessagesAPI } from '../api';
 import { socket } from '../socket';
 import { useMessageRefresh } from './useMessageRefresh';
 
@@ -15,6 +15,7 @@ export function chatError(error, fallback) {
 
 export default function useThread(peerId, active) {
   const latest = useRef(null);
+  const oldest = useRef(null);
   const retryRefresh = useRef(null);
   const oldestRequest = useRef(null);
   const windowRequest = useRef(null);
@@ -23,6 +24,7 @@ export default function useThread(peerId, active) {
   const refreshVersion = useRef(0);
   const sentReadId = useRef(0);
   const reacting = useRef(false);
+  const historyPending = useRef(false);
   const [chat, setChat] = useState(null);
   const [outbox, setOutbox] = useState([]);
   const [error, setError] = useState('');
@@ -34,6 +36,7 @@ export default function useThread(peerId, active) {
   const [changingBlock, setChangingBlock] = useState(false);
 
   function applyPage(data, { olderAvailable, newerAvailable, replace = false } = {}) {
+    if (replace) oldest.current = data.messages[0]?.id ?? null;
     setChat(previous => ({
       ...data,
       olderAvailable: olderAvailable ?? previous?.olderAvailable ?? false,
@@ -44,11 +47,29 @@ export default function useThread(peerId, active) {
     }));
   }
 
-  async function refresh(signal, opening = false) {
+  async function refresh(signal, opening = false, history = false) {
     if (opening) openingPending.current = true;
+    historyPending.current ||= history;
     if (windowRequest.current) return;
     const version = ++refreshVersion.current;
     try {
+      if (historyPending.current && chat?.messages.length) {
+        const ids = chat.messages.map(message => message.id);
+        const requests = [];
+        for (let i = 0; i < ids.length; i += 100) {
+          requests.push(fetchChatMessagesAPI(peerId, ids.slice(i, i + 100), signal));
+        }
+        const responses = await Promise.all(requests);
+        if (signal.aborted || version !== refreshVersion.current) return;
+        const requested = new Set(ids);
+        const received = new Map(responses.flatMap(({ data }) => data.messages).map(message => [message.id, message]));
+        setChat(previous => previous && {
+          ...previous,
+          messages: previous.messages.flatMap(message => requested.has(message.id) ? received.get(message.id) ?? [] : message)
+        });
+        setUnreadStart(id => requested.has(id) && (!received.has(id) || received.get(id).deletedAt) ? null : id);
+      }
+      historyPending.current = false;
       let after = openingPending.current ? null : latest.current;
       let hasMore;
       do {
@@ -92,7 +113,7 @@ export default function useThread(peerId, active) {
     setChat(previous => previous && {
       ...previous,
       messages: previous.messages.map(message => {
-        if (message.id !== messageId || (message.reactions?.[actorId] ?? null) === emoji) return message;
+        if (message.id !== messageId || message.deletedAt || (message.reactions?.[actorId] ?? null) === emoji) return message;
         const reactions = { ...message.reactions };
         if (emoji === null) delete reactions[actorId];
         else reactions[actorId] = emoji;
@@ -109,10 +130,10 @@ export default function useThread(peerId, active) {
     return () => socket.off('messages:reaction', onReaction);
   }, [peerId]);
 
-  function reload() {
+  function reload(history = false) {
     retryRefresh.current?.abort();
     retryRefresh.current = new AbortController();
-    void refresh(retryRefresh.current.signal);
+    void refresh(retryRefresh.current.signal, false, history === true);
   }
 
   useEffect(() => () => {
@@ -127,8 +148,9 @@ export default function useThread(peerId, active) {
     oldestRequest.current = controller;
     setLoadingOlder(true);
     try {
-      const { data } = await fetchChatAPI(peerId, { before: chat.messages[0].id }, controller.signal);
+      const { data } = await fetchChatAPI(peerId, { before: oldest.current }, controller.signal);
       if (!controller.signal.aborted) {
+        oldest.current = data.messages[0]?.id ?? oldest.current;
         setChat(previous => ({
           ...previous, olderAvailable: data.hasMore, messages: mergeMessages(previous.messages, data.messages)
         }));
@@ -172,7 +194,7 @@ export default function useThread(peerId, active) {
       windowRequest.current = null;
       if (!controller.signal.aborted) {
         setLoadingWindow(false);
-        if (refreshAfter) reload();
+        if (refreshAfter || historyPending.current) reload();
       }
     }
   }
@@ -198,6 +220,18 @@ export default function useThread(peerId, active) {
       setOutbox(previous => previous.map(message => message.clientId === entry.clientId
         ? { ...message, sending: false, error: chatError(error, 'Не удалось отправить сообщение.') } : message));
       if (error.response?.status === 403) reload();
+      return false;
+    }
+  }
+
+  async function changeMessage(messageId, { scope, text }) {
+    try {
+      if (scope) await deleteChatMessageAPI(peerId, messageId, scope);
+      else await editChatMessageAPI(peerId, messageId, text);
+      reload(true);
+      return true;
+    } catch (error) {
+      setError(chatError(error, scope ? 'Не удалось удалить сообщение.' : 'Не удалось изменить сообщение.'));
       return false;
     }
   }
@@ -241,7 +275,7 @@ export default function useThread(peerId, active) {
   }
 
   return {
-    chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
+    chat, outbox, send, react, changeMessage, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
     unreadStart, openingVersion, markRead, reload, changingBlock, toggleBlock
   };
 }
