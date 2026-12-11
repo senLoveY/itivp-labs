@@ -10,13 +10,14 @@ const { getIO } = require('../socket');
 
 const router = express.Router();
 const PAGE_SIZE = 30;
+const CONTEXT_BEFORE = 8;
 const ACCOUNT_FIELDS = ['id', 'username', 'status', 'avatar', 'isBanned', 'allowMessagesFromAll'];
 const UNAVAILABLE = 'Сейчас этому пользователю нельзя написать.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
 const upload = multer({
-    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 2, parts: 4 }
+    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3, parts: 5 }
 }).single('image');
 
 function parseMessageUpload(req, res, next) {
@@ -30,9 +31,28 @@ function parseMessageUpload(req, res, next) {
     });
 }
 
-function publicMessage(record) {
-    const { chatId, image, ...message } = record.toJSON();
-    return { ...message, image: image ? { width: image.width, height: image.height } : null };
+function publicMessage(record, quoted) {
+    const { chatId, image, replyToId, ...message } = record.toJSON();
+    return {
+        ...message,
+        image: image ? { width: image.width, height: image.height } : null,
+        reply: quoted ? {
+            id: quoted.id,
+            senderId: quoted.senderId,
+            text: quoted.text.slice(0, 150),
+            hasImage: Boolean(quoted.image)
+        } : null
+    };
+}
+
+async function publicMessages(records, chatId) {
+    const ids = [...new Set(records.map(message => message.replyToId).filter(Boolean))];
+    const quoted = ids.length ? await DirectMessage.findAll({
+        where: { chatId, id: ids },
+        attributes: ['id', 'senderId', 'text', 'image']
+    }) : [];
+    const byId = new Map(quoted.map(message => [message.id, message]));
+    return records.map(message => publicMessage(message, byId.get(message.replyToId)));
 }
 
 router.use(verifyToken, isNotBanned, (req, res, next) => {
@@ -151,8 +171,14 @@ router.get('/with/:peerId', async (req, res) => {
     const peerId = readId(req.params.peerId);
     const before = req.query.before === undefined ? null : readId(req.query.before);
     const after = req.query.after === undefined ? null : readId(req.query.after, 0);
+    const around = req.query.around === undefined ? null : readId(req.query.around);
+    const openUnread = req.query.unread === 'true';
     if ((req.query.before !== undefined && before === null) ||
-        (req.query.after !== undefined && after === null) || (before !== null && after !== null)) return res.sendStatus(400);
+        (req.query.after !== undefined && after === null) ||
+        (req.query.around !== undefined && around === null) ||
+        [before !== null, after !== null, around !== null, openUnread].filter(Boolean).length > 1) {
+        return res.sendStatus(400);
+    }
     if (peerId === null || peerId === userId) return res.sendStatus(404);
 
     const [peer, chat] = await Promise.all([
@@ -161,37 +187,66 @@ router.get('/with/:peerId', async (req, res) => {
     ]);
     if (!peer || (peer.isBanned && !chat)) return res.sendStatus(404);
     const access = await chatAccess(userId, peer, chat);
+    if (!chat && around !== null) return res.sendStatus(404);
     if (!chat) return res.json({ peer: peerInfo(peer), ...access, messages: [], hasMore: false, ownReadId: 0, peerReadId: 0 });
+
+    const fields = readFields(chat, userId);
+    const receipts = { ownReadId: chat[fields.own], peerReadId: chat[fields.peer] };
+    const firstUnread = openUnread ? await DirectMessage.findOne({
+        where: { chatId: chat.id, senderId: peerId, id: { [Op.gt]: receipts.ownReadId } },
+        attributes: ['id'], order: [['id', 'ASC']]
+    }) : null;
+    const anchorId = around ?? firstUnread?.id;
+    if (anchorId) {
+        const [earlier, later] = await Promise.all([
+            DirectMessage.findAll({
+                where: { chatId: chat.id, id: { [Op.lt]: anchorId } }, order: [['id', 'DESC']], limit: CONTEXT_BEFORE + 1
+            }),
+            DirectMessage.findAll({
+                where: { chatId: chat.id, id: { [Op.gte]: anchorId } }, order: [['id', 'ASC']], limit: PAGE_SIZE + 1
+            })
+        ]);
+        if (later[0]?.id !== anchorId) return res.sendStatus(404);
+        const page = [...earlier.slice(0, CONTEXT_BEFORE).reverse(), ...later.slice(0, PAGE_SIZE)];
+        return res.json({
+            peer: peerInfo(peer), ...access, ...receipts,
+            messages: await publicMessages(page, chat.id),
+            hasMore: earlier.length > CONTEXT_BEFORE,
+            hasNewer: later.length > PAGE_SIZE,
+            firstUnreadId: firstUnread?.id ?? null
+        });
+    }
 
     const where = { chatId: chat.id };
     if (after !== null) where.id = { [Op.gt]: after };
     if (before !== null) where.id = { [Op.lt]: before };
     const messages = await DirectMessage.findAll({
         where,
-        attributes: { exclude: ['chatId'] },
         order: [['id', after === null ? 'DESC' : 'ASC']],
         limit: PAGE_SIZE + 1
     });
     const page = messages.slice(0, PAGE_SIZE);
-    const fields = readFields(chat, userId);
     res.json({
-        peer: peerInfo(peer), ...access,
-        messages: (after === null ? page.reverse() : page).map(publicMessage),
-        hasMore: messages.length > PAGE_SIZE,
-        ownReadId: chat[fields.own],
-        peerReadId: chat[fields.peer]
+        peer: peerInfo(peer), ...access, ...receipts,
+        messages: await publicMessages(after === null ? page.reverse() : page, chat.id),
+        hasMore: messages.length > PAGE_SIZE
     });
 });
 
 router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
     const userId = req.user.id;
     const peerId = readId(req.params.peerId);
-    const { text, clientId } = req.body ?? {};
+    const { text, clientId, replyToId } = req.body ?? {};
+    const replyId = replyToId === undefined ? null : readId(replyToId);
     const content = typeof text === 'string' ? text.trim() : '';
     const buffer = req.file?.buffer;
     if (peerId === null || peerId === userId || (!content && !buffer) || content.length > 2000 ||
         content.includes('\0') || typeof clientId !== 'string' || !UUID.test(clientId)) {
         return res.status(400).json({ error: 'Введите сообщение длиной от 1 до 2000 символов.' });
+    }
+
+    if (replyToId !== undefined && replyId === null) {
+        return res.status(400).json({ error: 'Сообщение для ответа недоступно.' });
     }
 
     const hash = buffer ? createHash('sha256').update(buffer).digest('hex') : undefined;
@@ -210,10 +265,14 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
                 const previous = await DirectMessage.findOne({
                     where: { chatId: chat.id, senderId: userId, clientId }, transaction
                 });
-                if (previous) return previous.text === content && previous.image?.hash === hash
+                if (previous) return previous.text === content && previous.image?.hash === hash && previous.replyToId === replyId
                     ? { status: 200, message: previous } : { status: 409 };
             }
             if (!(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
+            const quoted = replyId && chat && await DirectMessage.findOne({
+                where: { id: replyId, chatId: chat.id }, attributes: ['id'], transaction
+            });
+            if (replyId && !quoted) return { status: 404 };
             if (buffer) {
                 let prepared;
                 try {
@@ -227,7 +286,7 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
             if (!chat) chat = await DirectChat.create(where, { transaction });
 
             const message = await DirectMessage.create({
-                chatId: chat.id, senderId: userId, clientId, text: content, image: storedImage
+                chatId: chat.id, senderId: userId, clientId, text: content, image: storedImage, replyToId: replyId
             }, { transaction });
             await chat.update({ lastMessageId: message.id }, { transaction });
             return { status: 201, message };
@@ -239,9 +298,11 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
 
     if (result.status === 400) return res.status(400).json({ error: 'Не удалось обработать фото.' });
     if (result.status === 403) return res.status(403).json({ error: UNAVAILABLE });
+    if (result.status === 404) return res.status(404).json({ error: 'Сообщение для ответа недоступно.' });
     if (result.status === 409) return res.status(409).json({ error: 'Не удалось повторить отправку сообщения.' });
     if (result.status === 201) emitChange(userId, peerId);
-    res.status(result.status).json(publicMessage(result.message));
+    const [message] = await publicMessages([result.message], result.message.chatId);
+    res.status(result.status).json(message);
 });
 
 router.get('/with/:peerId/images/:messageId', async (req, res) => {

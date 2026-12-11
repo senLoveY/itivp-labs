@@ -10,10 +10,10 @@ export function useMessageRefresh(refresh, peerId, enabled = true) {
     let timer;
     let controller;
 
-    function run() {
+    function run(opening = false) {
       controller?.abort();
       controller = new AbortController();
-      void onRefresh(controller.signal);
+      void onRefresh(controller.signal, opening);
     }
 
     function schedule(event) {
@@ -26,7 +26,7 @@ export function useMessageRefresh(refresh, peerId, enabled = true) {
       if (!document.hidden) schedule();
     }
 
-    run();
+    run(true);
     socket.on('messages:changed', schedule);
     socket.on('connect', schedule);
     window.addEventListener('focus', schedule);

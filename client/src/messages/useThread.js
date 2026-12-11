@@ -17,6 +17,9 @@ export default function useThread(peerId, active) {
   const latest = useRef(null);
   const retryRefresh = useRef(null);
   const oldestRequest = useRef(null);
+  const windowRequest = useRef(null);
+  const windowGap = useRef(false);
+  const openingPending = useRef(true);
   const refreshVersion = useRef(0);
   const sentReadId = useRef(0);
   const reacting = useRef(false);
@@ -25,27 +28,49 @@ export default function useThread(peerId, active) {
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [loadingWindow, setLoadingWindow] = useState(false);
+  const [unreadStart, setUnreadStart] = useState(null);
+  const [openingVersion, setOpeningVersion] = useState(0);
   const [changingBlock, setChangingBlock] = useState(false);
 
-  function applyPage(data, olderAvailable) {
+  function applyPage(data, { olderAvailable, newerAvailable, replace = false } = {}) {
     setChat(previous => ({
       ...data,
       olderAvailable: olderAvailable ?? previous?.olderAvailable ?? false,
-      messages: mergeMessages(previous?.messages ?? [], data.messages),
+      newerAvailable: newerAvailable ?? previous?.newerAvailable ?? false,
+      messages: replace ? data.messages : mergeMessages(previous?.messages ?? [], data.messages),
       ownReadId: Math.max(previous?.ownReadId ?? 0, data.ownReadId),
       peerReadId: Math.max(previous?.peerReadId ?? 0, data.peerReadId)
     }));
   }
 
-  async function refresh(signal) {
+  async function refresh(signal, opening = false) {
+    if (opening) openingPending.current = true;
+    if (windowRequest.current) return;
     const version = ++refreshVersion.current;
     try {
-      let after = latest.current;
+      let after = openingPending.current ? null : latest.current;
       let hasMore;
       do {
-        const { data } = await fetchChatAPI(peerId, { after: after ?? undefined }, signal);
+        const { data } = await fetchChatAPI(peerId, after === null ? { unread: true } : { after }, signal);
         if (signal.aborted || version !== refreshVersion.current) return;
-        applyPage(data, after === null ? data.hasMore : undefined);
+        if (after === null) {
+          openingPending.current = false;
+          setUnreadStart(data.firstUnreadId ?? null);
+          if (latest.current !== null && !data.firstUnreadId) {
+            after = latest.current;
+            hasMore = true;
+            continue;
+          }
+          windowGap.current = Boolean(data.hasNewer);
+          setOpeningVersion(value => value + 1);
+          applyPage(data, { olderAvailable: data.hasMore, newerAvailable: windowGap.current, replace: true });
+        } else if (windowGap.current) {
+          applyPage({ ...data, messages: [] });
+          break;
+        } else {
+          applyPage(data);
+        }
         hasMore = after !== null && data.hasMore;
         after = data.messages.at(-1)?.id ?? after ?? 0;
         latest.current = after;
@@ -93,10 +118,11 @@ export default function useThread(peerId, active) {
   useEffect(() => () => {
     retryRefresh.current?.abort();
     oldestRequest.current?.abort();
+    windowRequest.current?.abort();
   }, []);
 
   async function loadOlder() {
-    if (!chat?.olderAvailable || loadingOlder) return;
+    if (!chat?.olderAvailable || loadingOlder || windowRequest.current) return;
     const controller = new AbortController();
     oldestRequest.current = controller;
     setLoadingOlder(true);
@@ -116,13 +142,57 @@ export default function useThread(peerId, active) {
     }
   }
 
+  async function loadWindow(params, append = false) {
+    if (windowRequest.current) return false;
+    const controller = new AbortController();
+    windowRequest.current = controller;
+    refreshVersion.current++;
+    oldestRequest.current?.abort();
+    setLoadingOlder(false);
+    setLoadingWindow(true);
+    let refreshAfter = false;
+    try {
+      const { data } = await fetchChatAPI(peerId, params, controller.signal);
+      if (controller.signal.aborted) return false;
+      latest.current = data.messages.at(-1)?.id ?? (append ? latest.current : 0);
+      windowGap.current = Boolean(append ? data.hasMore : data.hasNewer);
+      refreshAfter = !windowGap.current;
+      applyPage(data, {
+        olderAvailable: append ? undefined : data.hasMore,
+        newerAvailable: windowGap.current,
+        replace: !append
+      });
+      setError('');
+      return true;
+    } catch (error) {
+      if (!controller.signal.aborted) setError(chatError(error, params.around
+        ? 'Исходное сообщение недоступно.' : 'Не удалось загрузить переписку.'));
+      return false;
+    } finally {
+      windowRequest.current = null;
+      if (!controller.signal.aborted) {
+        setLoadingWindow(false);
+        if (refreshAfter) reload();
+      }
+    }
+  }
+
+  function loadNewer() {
+    return loadWindow({ after: latest.current }, true);
+  }
+
   async function send(entry) {
     setOutbox(previous => [...previous.filter(message => message.clientId !== entry.clientId), { ...entry, sending: true }]);
     try {
-      const { data } = await sendMessageAPI(peerId, { text: entry.text, clientId: entry.clientId }, entry.imageFile);
-      setChat(previous => previous && { ...previous, messages: mergeMessages(previous.messages, [data]) });
+      const { data } = await sendMessageAPI(peerId, {
+        text: entry.text, clientId: entry.clientId, replyToId: entry.reply?.id
+      }, entry.imageFile);
       setOutbox(previous => previous.filter(message => message.clientId !== entry.clientId));
-      reload();
+      if (windowGap.current) void loadWindow({});
+      else {
+        setChat(previous => previous && { ...previous, messages: mergeMessages(previous.messages, [data]) });
+        reload();
+      }
       return true;
     } catch (error) {
       setOutbox(previous => previous.map(message => message.clientId === entry.clientId
@@ -170,5 +240,8 @@ export default function useThread(peerId, active) {
     }
   }
 
-  return { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock };
+  return {
+    chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
+    unreadStart, openingVersion, markRead, reload, changingBlock, toggleBlock
+  };
 }

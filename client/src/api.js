@@ -115,6 +115,7 @@ export const sendMessageAPI = (peerId, data, image) => {
   const form = new FormData();
   form.append('clientId', data.clientId);
   form.append('text', data.text);
+  if (data.replyToId) form.append('replyToId', String(data.replyToId));
   form.append('image', image);
   return api.post('/messages/with/' + peerId, form);
 };

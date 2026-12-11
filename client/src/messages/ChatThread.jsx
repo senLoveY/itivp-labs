@@ -42,15 +42,33 @@ function ChatEmojiPicker({ panelRef, label, options, selected, onSelect, anchore
   );
 }
 
+function ChatQuote({ reply, userId, username, onClick }) {
+  const { t } = usePreferences();
+  const contents = (
+    <>
+      <strong>{reply.senderId === userId ? t('Вы') : '@' + username}</strong>
+      <span>{reply.text || (reply.hasImage ? t('Фото') : t('Сообщение'))}</span>
+    </>
+  );
+  return onClick ? (
+    <button className="chat-quote" type="button" aria-label={t('Перейти к исходному сообщению')}
+      aria-description={reply.text || (reply.hasImage ? t('Фото') : undefined)} title={reply.text}
+      onClick={onClick}>{contents}</button>
+  ) : <div className="chat-quote">{contents}</div>;
+}
+
 export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const { t, language } = usePreferences();
   const { drafts, changeDraft } = useContext(ChatDraftsContext);
   const draft = drafts[peerId] ?? '';
   const thread = useThread(peerId, active);
-  const { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock } = thread;
+  const { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, loadingWindow, loadWindow, loadNewer,
+    unreadStart, openingVersion, markRead, reload, changingBlock, toggleBlock } = thread;
   const { createURL, releaseURL } = useObjectURLs();
   const [attachment, setAttachment] = useState(null);
   const [attachmentError, setAttachmentError] = useState('');
+  const [reply, setReply] = useState(null);
+  const [highlighted, setHighlighted] = useState(null);
   const [picker, setPicker] = useState(null);
   const photoInput = useRef(null);
   const textInput = useRef(null);
@@ -65,9 +83,24 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const area = useRef(null);
   const shouldFollow = useRef(true);
   const olderAnchor = useRef(null);
+  const initialPosition = useRef(0);
+  const requestedMessage = useRef(null);
   const renderedMessages = chat?.messages;
   const lastIncoming = chat?.messages.findLast(message => message.senderId === peerId)?.id ?? 0;
   const sending = outbox.some(message => message.sending);
+
+  function focusMessage(viewport, row, id) {
+    viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 12;
+    shouldFollow.current = false;
+    setNearBottom(isAtBottom(viewport));
+    if (id) setHighlighted(id);
+  }
+
+  useEffect(() => {
+    if (!highlighted) return;
+    const timer = setTimeout(() => setHighlighted(null), 1800);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
 
   useEffect(() => {
     const onVisibilityChange = () => setVisible(!document.hidden);
@@ -77,7 +110,23 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
 
   useLayoutEffect(() => {
     const viewport = area.current;
-    if (!active || !viewport) return;
+    if (!active || !viewport || !renderedMessages) return;
+    if (initialPosition.current !== openingVersion) {
+      initialPosition.current = openingVersion;
+      const divider = unreadStart && viewport.querySelector('.chat-unread-divider');
+      if (divider) {
+        focusMessage(viewport, divider);
+        return;
+      }
+    }
+    if (requestedMessage.current) {
+      const row = viewport.querySelector('[data-message-id="' + requestedMessage.current + '"]');
+      if (row) {
+        focusMessage(viewport, row, requestedMessage.current);
+        requestedMessage.current = null;
+        return;
+      }
+    }
     if (olderAnchor.current && olderAnchor.current.firstId !== renderedMessages?.[0]?.id) {
       const row = viewport.querySelector('[data-message-id="' + olderAnchor.current.firstId + '"]');
       if (row) viewport.scrollTop += row.getBoundingClientRect().top - olderAnchor.current.top;
@@ -85,18 +134,18 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     } else if (shouldFollow.current) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [active, renderedMessages, outbox, attachment]);
+  }, [active, renderedMessages, outbox, attachment, unreadStart, openingVersion]);
 
   const markLatest = useEffectEvent(id => {
     const viewport = area.current;
-    if (!active || !viewport || !isAtBottom(viewport)) return;
+    if (!active || chat?.newerAvailable || !viewport || !isAtBottom(viewport)) return;
     const rect = viewport.getBoundingClientRect();
     if (rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0) void markRead(id);
   });
 
   useEffect(() => {
     if (active && visible && nearBottom && lastIncoming > (chat?.ownReadId ?? 0)) markLatest(lastIncoming);
-  }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId]);
+  }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId, chat?.newerAvailable]);
 
   useLayoutEffect(() => {
     if (typeof picker !== 'number' || !active) return;
@@ -153,6 +202,12 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   function goToLatest() {
     const viewport = area.current;
     if (!viewport) return;
+    if (chat.newerAvailable) {
+      shouldFollow.current = true;
+      setNearBottom(true);
+      void loadWindow({});
+      return;
+    }
     viewport.scrollTop = viewport.scrollHeight;
     shouldFollow.current = true;
     setNearBottom(true);
@@ -163,6 +218,24 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     const row = area.current?.querySelector('[data-message-id="' + firstId + '"]');
     if (row) olderAnchor.current = { firstId, top: row.getBoundingClientRect().top };
     if (!await loadOlder()) olderAnchor.current = null;
+  }
+
+  async function jumpToReply(id) {
+    const viewport = area.current;
+    const row = viewport.querySelector('[data-message-id="' + id + '"]');
+    if (row) {
+      focusMessage(viewport, row, id);
+      return;
+    }
+    if (loadingWindow) return;
+    requestedMessage.current = id;
+    shouldFollow.current = false;
+    if (!await loadWindow({ around: id })) requestedMessage.current = null;
+  }
+
+  function selectReply(message) {
+    setReply({ id: message.id, senderId: message.senderId, text: message.text.slice(0, 150), hasImage: Boolean(message.image) });
+    textInput.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
@@ -241,16 +314,17 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   function submit(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!chat?.canSend || sending || (!text && !attachment) || text.length > 2000) return;
+    if (!chat?.canSend || sending || loadingWindow || (!text && !attachment) || text.length > 2000) return;
     shouldFollow.current = true;
     setNearBottom(true);
     changeDraft(peerId, '');
     setAttachment(null);
     setAttachmentError('');
     setPicker(null);
+    setReply(null);
     void dispatch({
       text, clientId: crypto.randomUUID(), createdAt: new Date().toISOString(), senderId: userId,
-      imageFile: attachment?.file, preview: attachment?.preview
+      imageFile: attachment?.file, preview: attachment?.preview, reply
     });
   }
 
@@ -286,7 +360,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
         <>
           <div className="chat-transcript" ref={area} onScroll={handleScroll} tabIndex={0} aria-label={t('История сообщений')}>
             {chat.olderAvailable && (
-              <button type="button" className="chat-more" disabled={loadingOlder} onClick={showOlder}>
+              <button type="button" className="chat-more" disabled={loadingOlder || loadingWindow} onClick={showOlder}>
                 {t('Загрузить предыдущие сообщения')}
               </button>
             )}
@@ -298,10 +372,13 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                 const previousDate = index ? date.format(new Date(messages[index - 1].createdAt)) : null;
                 return (
                   <li key={message.id ?? message.clientId} className={mine ? 'chat-message mine' : 'chat-message'}
-                    data-message-id={message.id}>
+                    data-message-id={message.id} data-highlighted={highlighted === message.id}>
                     {currentDate !== previousDate && <span className="chat-date">{currentDate}</span>}
+                    {message.id === unreadStart && <span className="chat-unread-divider">{t('Непрочитанные')}</span>}
                     <div className="chat-message-row">
                       <div className="chat-bubble">
+                        {message.reply && <ChatQuote reply={message.reply} userId={userId} username={chat.peer.username}
+                          onClick={() => jumpToReply(message.reply.id)} />}
                         {(message.image || message.preview) && (
                           <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview} />
                         )}
@@ -330,21 +407,45 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                         )}
                       </div>
                       {message.id && chat.canSend && (
-                        <button type="button" className="chat-reaction-action" aria-label={t('Поставить реакцию')}
-                          title={t('Поставить реакцию')} aria-expanded={picker === message.id}
-                          onClick={event => togglePicker(message.id, event)}><ChatToolIcon /></button>
+                        <div className="chat-message-tools">
+                          <button type="button" className="chat-reaction-action" aria-label={t('Поставить реакцию')}
+                            title={t('Поставить реакцию')} aria-expanded={picker === message.id}
+                            onClick={event => togglePicker(message.id, event)}><ChatToolIcon /></button>
+                          <button type="button" className="chat-reaction-action" aria-label={t('Ответить')}
+                            title={t('Ответить')} onClick={() => selectReply(message)}>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
+                              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="m10 5-6 6 6 6M4 11h10a6 6 0 0 1 6 6v2" />
+                            </svg>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </li>
                 );
               })}
             </ol>
+            {chat.newerAvailable && (
+              <button type="button" className="chat-more" disabled={loadingWindow} onClick={loadNewer}>
+                {t('Загрузить следующие сообщения')}
+              </button>
+            )}
           </div>
-          {!nearBottom && lastIncoming > chat.ownReadId && (
+          {chat.newerAvailable ? (
+            <button type="button" className="btn-outline chat-new" disabled={loadingWindow} onClick={goToLatest}>
+              {t('К последним сообщениям')}
+            </button>
+          ) : !nearBottom && lastIncoming > chat.ownReadId && (
             <button type="button" className="btn-outline chat-new" onClick={goToLatest}>{t('Новые сообщения')}</button>
           )}
           {chat.canSend ? (
             <form className="chat-composer" onSubmit={submit}>
+              {reply && (
+                <div className="chat-reply-preview">
+                  <ChatQuote reply={reply} userId={userId} username={chat.peer.username} />
+                  <button type="button" aria-label={t('Убрать цитату')} onClick={() => setReply(null)}><CloseIcon /></button>
+                </div>
+              )}
               {attachmentError && <p className="error chat-attachment-error" role="alert">{t(attachmentError)}</p>}
               {attachment && (
                 <div className="chat-attachment">
@@ -369,7 +470,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                       event.currentTarget.form.requestSubmit();
                     }
                   }} />
-                <button type="submit" className="btn-main" disabled={sending || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
+                <button type="submit" className="btn-main" disabled={sending || loadingWindow || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
               </div>
               {picker === 'draft' && (
                 <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
