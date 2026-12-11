@@ -110,7 +110,18 @@ export const unmuteUserAPI = id => api.delete('/profile/muted/' + id);
 export const fetchChatsAPI = (before, signal) => api.get('/messages', { params: { before }, signal });
 export const fetchUnreadChatsAPI = signal => api.get('/messages/unread', { signal });
 export const fetchChatAPI = (peerId, params, signal) => api.get('/messages/with/' + peerId, { params, signal });
-export const sendMessageAPI = (peerId, data) => api.post('/messages/with/' + peerId, data);
+export const sendMessageAPI = (peerId, data, image) => {
+  if (!image) return api.post('/messages/with/' + peerId, data);
+  const form = new FormData();
+  form.append('clientId', data.clientId);
+  form.append('text', data.text);
+  form.append('image', image);
+  return api.post('/messages/with/' + peerId, form);
+};
+export const fetchChatImageAPI = (peerId, messageId, signal) =>
+  api.get('/messages/with/' + peerId + '/images/' + messageId, { responseType: 'blob', signal });
+export const reactToMessageAPI = (peerId, messageId, emoji) =>
+  api.patch('/messages/with/' + peerId + '/reactions/' + messageId, { emoji });
 export const markChatReadAPI = (peerId, messageId) => api.patch('/messages/with/' + peerId + '/read', { messageId });
 export const fetchMessageSettingsAPI = signal => api.get('/messages/settings', { signal });
 export const saveMessageSettingsAPI = allowMessagesFromAll => api.patch('/messages/settings', { allowMessagesFromAll });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { blockMessagesAPI, fetchChatAPI, markChatReadAPI, sendMessageAPI, unblockMessagesAPI } from '../api';
+import { blockMessagesAPI, fetchChatAPI, markChatReadAPI, reactToMessageAPI, sendMessageAPI, unblockMessagesAPI } from '../api';
+import { socket } from '../socket';
 import { useMessageRefresh } from './useMessageRefresh';
 
 function mergeMessages(existing, received) {
@@ -18,6 +19,7 @@ export default function useThread(peerId, active) {
   const oldestRequest = useRef(null);
   const refreshVersion = useRef(0);
   const sentReadId = useRef(0);
+  const reacting = useRef(false);
   const [chat, setChat] = useState(null);
   const [outbox, setOutbox] = useState([]);
   const [error, setError] = useState('');
@@ -61,6 +63,27 @@ export default function useThread(peerId, active) {
 
   useMessageRefresh(refresh, peerId, active);
 
+  function applyReaction({ messageId, actorId, emoji }) {
+    setChat(previous => previous && {
+      ...previous,
+      messages: previous.messages.map(message => {
+        if (message.id !== messageId || (message.reactions?.[actorId] ?? null) === emoji) return message;
+        const reactions = { ...message.reactions };
+        if (emoji === null) delete reactions[actorId];
+        else reactions[actorId] = emoji;
+        return { ...message, reactions };
+      })
+    });
+  }
+
+  useEffect(() => {
+    function onReaction(event) {
+      if (event.peerId === peerId) applyReaction(event);
+    }
+    socket.on('messages:reaction', onReaction);
+    return () => socket.off('messages:reaction', onReaction);
+  }, [peerId]);
+
   function reload() {
     retryRefresh.current?.abort();
     retryRefresh.current = new AbortController();
@@ -96,14 +119,29 @@ export default function useThread(peerId, active) {
   async function send(entry) {
     setOutbox(previous => [...previous.filter(message => message.clientId !== entry.clientId), { ...entry, sending: true }]);
     try {
-      const { data } = await sendMessageAPI(peerId, { text: entry.text, clientId: entry.clientId });
+      const { data } = await sendMessageAPI(peerId, { text: entry.text, clientId: entry.clientId }, entry.imageFile);
       setChat(previous => previous && { ...previous, messages: mergeMessages(previous.messages, [data]) });
       setOutbox(previous => previous.filter(message => message.clientId !== entry.clientId));
       reload();
+      return true;
     } catch (error) {
       setOutbox(previous => previous.map(message => message.clientId === entry.clientId
         ? { ...message, sending: false, error: chatError(error, 'Не удалось отправить сообщение.') } : message));
       if (error.response?.status === 403) reload();
+      return false;
+    }
+  }
+
+  async function react(messageId, emoji) {
+    if (reacting.current) return;
+    reacting.current = true;
+    try {
+      const { data } = await reactToMessageAPI(peerId, messageId, emoji);
+      applyReaction(data);
+    } catch (error) {
+      setError(chatError(error, 'Не удалось сохранить реакцию.'));
+    } finally {
+      reacting.current = false;
     }
   }
 
@@ -132,5 +170,5 @@ export default function useThread(peerId, active) {
     }
   }
 
-  return { chat, outbox, send, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock };
+  return { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock };
 }

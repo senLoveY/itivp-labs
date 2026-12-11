@@ -1,10 +1,30 @@
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import CloseIcon from '../components/CloseIcon';
+import useObjectURLs from '../hooks/useObjectURLs';
+import ChatPhoto from './ChatPhoto';
+import { CHAT_EMOJIS, REACTIONS } from './chatEmojis';
 import Loader from '../components/Loader';
 import UserAvatar from '../components/UserAvatar';
 import { usePreferences } from '../preferences/context';
 import useThread from './useThread';
 import { ChatDraftsContext } from './drafts';
+
+function ChatToolIcon({ photo = false }) {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {photo ? (
+        <path d="M21 11.5 12 20.5a5 5 0 0 1-7.1-7.1l9.4-9.4a3.5 3.5 0 0 1 5 5l-9.4 9.4a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+      ) : (
+        <>
+          <circle cx="12" cy="12" r="8" />
+          <path d="M9 10h.01M15 10h.01M9 14a3.5 3.5 0 0 0 6 0" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 function isAtBottom(element) {
   return element.scrollHeight - element.scrollTop - element.clientHeight < 48;
@@ -15,7 +35,16 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const { drafts, changeDraft } = useContext(ChatDraftsContext);
   const draft = drafts[peerId] ?? '';
   const thread = useThread(peerId, active);
-  const { chat, outbox, send, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock } = thread;
+  const { chat, outbox, send, react, error, unavailable, loadingOlder, loadOlder, markRead, reload, changingBlock, toggleBlock } = thread;
+  const { createURL, releaseURL } = useObjectURLs();
+  const [attachment, setAttachment] = useState(null);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [picker, setPicker] = useState(null);
+  const photoInput = useRef(null);
+  const textInput = useRef(null);
+  const pickerPanel = useRef(null);
+  const pickerTrigger = useRef(null);
+  const pickerLabel = picker === 'draft' ? 'Выбрать эмодзи' : 'Выбрать реакцию';
   const [nearBottom, setNearBottom] = useState(true);
   const [visible, setVisible] = useState(() => !document.hidden);
   const area = useRef(null);
@@ -41,7 +70,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     } else if (shouldFollow.current) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [active, renderedMessages, outbox]);
+  }, [active, renderedMessages, outbox, attachment]);
 
   const markLatest = useEffectEvent(id => {
     const viewport = area.current;
@@ -75,14 +104,94 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     if (!await loadOlder()) olderAnchor.current = null;
   }
 
+  useEffect(() => {
+    if (picker === null) return;
+    pickerPanel.current?.focus({ preventScroll: true });
+
+    function dismiss(event) {
+      if (event.type === 'keydown') {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        pickerTrigger.current?.focus({ preventScroll: true });
+      } else if (pickerPanel.current?.contains(event.target) || pickerTrigger.current?.contains(event.target)) {
+        return;
+      }
+      setPicker(null);
+    }
+    document.addEventListener('keydown', dismiss, true);
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => {
+      document.removeEventListener('keydown', dismiss, true);
+      document.removeEventListener('pointerdown', dismiss, true);
+    };
+  }, [picker]);
+
+  function selectPhoto(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setAttachmentError('Фото должно весить не больше 10 МБ.');
+      return;
+    }
+    if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(file.name) &&
+        !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(file.type)) {
+      setAttachmentError('Выберите фото в формате JPEG, PNG, WebP, GIF или AVIF.');
+      return;
+    }
+    if (attachment) releaseURL(attachment.preview);
+    setAttachment({ file, preview: createURL(file) });
+    setAttachmentError('');
+  }
+
+  function removePhoto() {
+    if (attachment) releaseURL(attachment.preview);
+    setAttachment(null);
+    setAttachmentError('');
+  }
+
+  function togglePicker(value, event) {
+    pickerTrigger.current = event.currentTarget;
+    setPicker(previous => previous === value ? null : value);
+  }
+
+  function chooseEmoji(emoji) {
+    setPicker(null);
+    if (picker !== 'draft') {
+      const current = chat.messages.find(message => message.id === picker)?.reactions?.[userId];
+      void react(picker, current === emoji ? null : emoji);
+      pickerTrigger.current?.focus({ preventScroll: true });
+      return;
+    }
+    const input = textInput.current;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    input.focus({ preventScroll: true });
+    if (next.length > 2000) return;
+    changeDraft(peerId, next);
+    requestAnimationFrame(() => input.setSelectionRange(start + emoji.length, start + emoji.length));
+  }
+
+  async function dispatch(entry) {
+    if (await send(entry) && entry.preview) releaseURL(entry.preview);
+  }
+
   function submit(event) {
     event.preventDefault();
     const text = draft.trim();
-    if (!chat?.canSend || sending || !text || text.length > 2000) return;
+    if (!chat?.canSend || sending || (!text && !attachment) || text.length > 2000) return;
     shouldFollow.current = true;
     setNearBottom(true);
     changeDraft(peerId, '');
-    void send({ text, clientId: crypto.randomUUID(), createdAt: new Date().toISOString(), senderId: userId });
+    setAttachment(null);
+    setAttachmentError('');
+    setPicker(null);
+    void dispatch({
+      text, clientId: crypto.randomUUID(), createdAt: new Date().toISOString(), senderId: userId,
+      imageFile: attachment?.file, preview: attachment?.preview
+    });
   }
 
   const time = new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit' });
@@ -131,20 +240,39 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                   <li key={message.id ?? message.clientId} className={mine ? 'chat-message mine' : 'chat-message'}
                     data-message-id={message.id}>
                     {currentDate !== previousDate && <span className="chat-date">{currentDate}</span>}
-                    <div className="chat-bubble">
-                      <p>{message.text}</p>
-                      <div className="chat-message-meta">
-                        <time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
-                        {mine && (
-                          <span>{t(message.sending ? 'Отправляется…' : message.error ? 'Ошибка отправки'
-                            : message.id <= chat.peerReadId ? 'Прочитано' : 'Отправлено')}</span>
+                    <div className="chat-message-row">
+                      <div className="chat-bubble">
+                        {(message.image || message.preview) && (
+                          <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview} />
+                        )}
+                        {message.text && <p>{message.text}</p>}
+                        <div className="chat-message-meta">
+                          <time dateTime={message.createdAt}>{time.format(new Date(message.createdAt))}</time>
+                          {mine && (
+                            <span>{t(message.sending ? 'Отправляется…' : message.error ? 'Ошибка отправки'
+                              : message.id <= chat.peerReadId ? 'Прочитано' : 'Отправлено')}</span>
+                          )}
+                        </div>
+                        {message.error && (
+                          <p className="chat-send-error">
+                            {t(message.error)}
+                            {chat.canSend && <button type="button" onClick={() => dispatch(message)} disabled={sending}>{t('Повторить')}</button>}
+                          </p>
+                        )}
+                        {Object.keys(message.reactions ?? {}).length > 0 && (
+                          <div className="chat-reactions" aria-label={t('Реакции')}>
+                            {REACTIONS.filter(emoji => Object.values(message.reactions).includes(emoji)).map(emoji => (
+                              <span key={emoji} data-own={message.reactions[userId] === emoji}>
+                                {emoji} {Object.values(message.reactions).filter(value => value === emoji).length}
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      {message.error && (
-                        <p className="chat-send-error">
-                          {t(message.error)}
-                          {chat.canSend && <button type="button" onClick={() => send(message)} disabled={sending}>{t('Повторить')}</button>}
-                        </p>
+                      {message.id && chat.canSend && (
+                        <button type="button" className="chat-reaction-action" aria-label={t('Поставить реакцию')}
+                          title={t('Поставить реакцию')} aria-expanded={picker === message.id}
+                          onClick={event => togglePicker(message.id, event)}><ChatToolIcon /></button>
                       )}
                     </div>
                   </li>
@@ -157,15 +285,41 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
           )}
           {chat.canSend ? (
             <form className="chat-composer" onSubmit={submit}>
-              <textarea rows={2} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
-                aria-label={t('Сообщение')} placeholder={t('Написать сообщение…')}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.form.requestSubmit();
-                  }
-                }} />
-              <button type="submit" className="btn-main" disabled={sending || !draft.trim()}>{t('Отправить')}</button>
+              {attachmentError && <p className="error chat-attachment-error" role="alert">{t(attachmentError)}</p>}
+              {attachment && (
+                <div className="chat-attachment">
+                  <img src={attachment.preview} alt="" />
+                  <span>{attachment.file.name}</span>
+                  <button type="button" aria-label={t('Убрать фото')} onClick={removePhoto}><CloseIcon /></button>
+                </div>
+              )}
+              <div className="chat-composer-row">
+                <div className="chat-composer-tools">
+                  <input ref={photoInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectPhoto} />
+                  <button type="button" className="chat-tool" aria-label={t('Прикрепить фото')} title={t('Прикрепить фото')}
+                    onClick={() => photoInput.current.click()}><ChatToolIcon photo /></button>
+                  <button type="button" className="chat-tool" aria-label={t('Выбрать эмодзи')} title={t('Выбрать эмодзи')}
+                    aria-expanded={picker === 'draft'} onClick={event => togglePicker('draft', event)}><ChatToolIcon /></button>
+                </div>
+                <textarea ref={textInput} rows={2} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
+                  aria-label={t('Сообщение')} placeholder={t('Написать сообщение…')}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form.requestSubmit();
+                    }
+                  }} />
+                <button type="submit" className="btn-main" disabled={sending || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
+              </div>
+              {picker !== null && (
+                <section className="chat-emoji-picker" ref={pickerPanel} tabIndex={-1} aria-label={t(pickerLabel)}>
+                  {(picker === 'draft' ? CHAT_EMOJIS : REACTIONS).map(emoji => (
+                    <button key={emoji} type="button"
+                      aria-pressed={picker === 'draft' ? undefined : chat.messages.find(message => message.id === picker)?.reactions?.[userId] === emoji}
+                      onClick={() => chooseEmoji(emoji)}>{emoji}</button>
+                  ))}
+                </section>
+              )}
             </form>
           ) : <p className="hint chat-composer-notice">{t('Сейчас этому пользователю нельзя написать.')}</p>}
         </>

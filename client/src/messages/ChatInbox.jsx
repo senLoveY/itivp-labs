@@ -132,7 +132,7 @@ export default function ChatInbox({ userId, activePeerId, active = true, onSelec
                             {(new Date(chat.createdAt).toDateString() === new Date().toDateString() ? time : date).format(new Date(chat.createdAt))}
                           </time>
                         </span>
-                        <span className="chat-preview">{chat.senderId === userId ? t('Вы:') + ' ' : ''}{chat.text}</span>
+                        <span className="chat-preview">{chat.senderId === userId ? t('Вы:') + ' ' : ''}{chat.text || (chat.hasImage && t('Фото'))}</span>
                       </span>
                     </ConversationLink>
                   </li>

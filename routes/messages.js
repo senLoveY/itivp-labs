@@ -1,4 +1,8 @@
 const express = require('express');
+const { createHash } = require('node:crypto');
+const { pipeline } = require('node:stream/promises');
+const multer = require('multer');
+const { prepareImage, saveImage, readImage, removeImage } = require('../storage/postImages');
 const { Op, QueryTypes } = require('sequelize');
 const { DirectChat, DirectMessage, Follow, MessageBlock, User, sequelize } = require('../models');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
@@ -9,6 +13,27 @@ const PAGE_SIZE = 30;
 const ACCOUNT_FIELDS = ['id', 'username', 'status', 'avatar', 'isBanned', 'allowMessagesFromAll'];
 const UNAVAILABLE = 'Сейчас этому пользователю нельзя написать.';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+const upload = multer({
+    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 2, parts: 4 }
+}).single('image');
+
+function parseMessageUpload(req, res, next) {
+    if (!req.is('multipart/form-data')) return next();
+    upload(req, res, error => {
+        if (!error) return next();
+        if (error.code === 'LIMIT_FILE_SIZE') {
+            return res.status(413).json({ error: 'Изображение должно весить не больше 10 МБ.' });
+        }
+        res.status(400).json({ error: 'Можно прикрепить одно фото к сообщению.' });
+    });
+}
+
+function publicMessage(record) {
+    const { chatId, image, ...message } = record.toJSON();
+    return { ...message, image: image ? { width: image.width, height: image.height } : null };
+}
 
 router.use(verifyToken, isNotBanned, (req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -80,7 +105,8 @@ router.get('/', async (req, res) => {
     const chats = await sequelize.query(`
         SELECT account.id AS "peerId", account.username, account.status,
                account.avatar IS NOT NULL AS "hasAvatar", latest.id AS "lastMessageId",
-               latest.text, latest."senderId", latest."createdAt", ${chatUnread} AS unread
+               latest.text, latest."senderId", latest."createdAt", latest.image IS NOT NULL AS "hasImage",
+               ${chatUnread} AS unread
         FROM "DirectChats" AS chat
         JOIN "DirectMessages" AS latest ON latest.id = chat."lastMessageId"
         JOIN "Users" AS account ON account.id = CASE
@@ -150,50 +176,131 @@ router.get('/with/:peerId', async (req, res) => {
     const fields = readFields(chat, userId);
     res.json({
         peer: peerInfo(peer), ...access,
-        messages: after === null ? page.reverse() : page,
+        messages: (after === null ? page.reverse() : page).map(publicMessage),
         hasMore: messages.length > PAGE_SIZE,
         ownReadId: chat[fields.own],
         peerReadId: chat[fields.peer]
     });
 });
 
-router.post('/with/:peerId', async (req, res) => {
+router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
     const userId = req.user.id;
     const peerId = readId(req.params.peerId);
     const { text, clientId } = req.body ?? {};
     const content = typeof text === 'string' ? text.trim() : '';
-    if (peerId === null || peerId === userId || !content || content.length > 2000 ||
+    const buffer = req.file?.buffer;
+    if (peerId === null || peerId === userId || (!content && !buffer) || content.length > 2000 ||
         content.includes('\0') || typeof clientId !== 'string' || !UUID.test(clientId)) {
         return res.status(400).json({ error: 'Введите сообщение длиной от 1 до 2000 символов.' });
     }
 
+    const hash = buffer ? createHash('sha256').update(buffer).digest('hex') : undefined;
+    let storedImage;
+    let result;
+    try {
+        result = await sequelize.transaction(async transaction => {
+            const accounts = await lockAccounts(userId, peerId, transaction);
+            const sender = accounts.find(account => account.id === userId);
+            const peer = accounts.find(account => account.id === peerId);
+            if (!sender || sender.isBanned || !peer) return { status: 403 };
+            const where = pair(userId, peerId);
+            let chat = await DirectChat.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
+
+            if (chat) {
+                const previous = await DirectMessage.findOne({
+                    where: { chatId: chat.id, senderId: userId, clientId }, transaction
+                });
+                if (previous) return previous.text === content && previous.image?.hash === hash
+                    ? { status: 200, message: previous } : { status: 409 };
+            }
+            if (!(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
+            if (buffer) {
+                let prepared;
+                try {
+                    prepared = await prepareImage(buffer);
+                } catch {
+                    return { status: 400 };
+                }
+                storedImage = { ...prepared.image, kind: 'chat', hash };
+                await saveImage({ ...prepared, image: storedImage });
+            }
+            if (!chat) chat = await DirectChat.create(where, { transaction });
+
+            const message = await DirectMessage.create({
+                chatId: chat.id, senderId: userId, clientId, text: content, image: storedImage
+            }, { transaction });
+            await chat.update({ lastMessageId: message.id }, { transaction });
+            return { status: 201, message };
+        });
+    } catch (error) {
+        if (storedImage) await removeImage(storedImage);
+        throw error;
+    }
+
+    if (result.status === 400) return res.status(400).json({ error: 'Не удалось обработать фото.' });
+    if (result.status === 403) return res.status(403).json({ error: UNAVAILABLE });
+    if (result.status === 409) return res.status(409).json({ error: 'Не удалось повторить отправку сообщения.' });
+    if (result.status === 201) emitChange(userId, peerId);
+    res.status(result.status).json(publicMessage(result.message));
+});
+
+router.get('/with/:peerId/images/:messageId', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const messageId = readId(req.params.messageId);
+    if (peerId === null || peerId === userId || messageId === null) return res.sendStatus(404);
+
+    const chat = await DirectChat.findOne({ where: pair(userId, peerId), attributes: ['id'] });
+    if (!chat) return res.sendStatus(404);
+    const message = await DirectMessage.findOne({ where: { id: messageId, chatId: chat.id }, attributes: ['image'] });
+    if (!message?.image) return res.sendStatus(404);
+    try {
+        const image = message.image;
+        const object = await readImage(image);
+        res.set('X-Content-Type-Options', 'nosniff');
+        res.type(image.type);
+        if (object.ContentLength !== undefined) res.set('Content-Length', String(object.ContentLength));
+        await pipeline(object.Body, res);
+    } catch (error) {
+        if (error.name === 'NoSuchKey') return res.sendStatus(404);
+        if (!res.destroyed) throw error;
+    }
+});
+
+router.patch('/with/:peerId/reactions/:messageId', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const messageId = readId(req.params.messageId);
+    const emoji = req.body?.emoji;
+    if (peerId === null || peerId === userId || messageId === null || (emoji !== null && !REACTIONS.includes(emoji))) {
+        return res.sendStatus(400);
+    }
     const result = await sequelize.transaction(async transaction => {
         const accounts = await lockAccounts(userId, peerId, transaction);
         const sender = accounts.find(account => account.id === userId);
         const peer = accounts.find(account => account.id === peerId);
-        if (!sender || sender.isBanned || !peer) return { status: 403 };
-        const where = pair(userId, peerId);
-        let chat = await DirectChat.findOne({ where, transaction, lock: transaction.LOCK.UPDATE });
+        if (!sender || sender.isBanned || !peer) return { status: 404 };
+        const chat = await DirectChat.findOne({ where: pair(userId, peerId), transaction });
+        if (!chat) return { status: 404 };
+        if (emoji !== null && !(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
 
-        if (chat) {
-            const previous = await DirectMessage.findOne({
-                where: { chatId: chat.id, senderId: userId, clientId }, transaction
-            });
-            if (previous) return previous.text === content ? { status: 200, message: previous } : { status: 409 };
-        }
-        if (!(await chatAccess(userId, peer, chat, transaction)).canSend) return { status: 403 };
-        if (!chat) chat = await DirectChat.create(where, { transaction });
-
-        const message = await DirectMessage.create({ chatId: chat.id, senderId: userId, clientId, text: content }, { transaction });
-        await chat.update({ lastMessageId: message.id }, { transaction });
-        return { status: 201, message };
+        const message = await DirectMessage.findOne({
+            where: { id: messageId, chatId: chat.id }, transaction, lock: transaction.LOCK.UPDATE
+        });
+        if (!message) return { status: 404 };
+        const reactions = { ...message.reactions };
+        if (emoji === null) delete reactions[userId];
+        else reactions[userId] = emoji;
+        if (emoji !== (message.reactions[userId] ?? null)) await message.update({ reactions }, { transaction });
+        return { status: 200, reactions };
     });
 
-    if (result.status === 403) return res.status(403).json({ error: UNAVAILABLE });
-    if (result.status === 409) return res.status(409).json({ error: 'Не удалось повторить отправку сообщения.' });
-    if (result.status === 201) emitChange(userId, peerId);
-    const { chatId, ...message } = result.message.toJSON();
-    res.status(result.status).json(message);
+    if (result.status !== 200) return res.sendStatus(result.status);
+    const data = { messageId, actorId: userId, emoji };
+    const io = getIO();
+    io?.to('direct:' + userId).emit('messages:reaction', { ...data, peerId });
+    io?.to('direct:' + peerId).emit('messages:reaction', { ...data, peerId: userId });
+    res.json(data);
 });
 
 router.patch('/with/:peerId/read', async (req, res) => {
