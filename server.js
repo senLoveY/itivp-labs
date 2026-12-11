@@ -8,6 +8,7 @@ const swaggerUi = require('swagger-ui-express');
 const swaggerOptions = require('./config/swagger');
 const { verifyToken, isNotBanned, isAdmin } = require('./middleware/auth');
 const authRoutes = require('./routes/auth');
+const aiRoutes = require('./routes/ai');
 const tweetRoutes = require('./routes/tweets');
 const searchRoutes = require('./routes/search');
 const adminRoutes = require('./routes/admin');
@@ -27,6 +28,7 @@ const app = express();
 const port = 3000;
 
 app.use(cors());
+app.use('/ai', aiRoutes);
 app.use(express.json());
 
 const swaggerDocs = swaggerJsDoc(swaggerOptions);

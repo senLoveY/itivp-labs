@@ -1,0 +1,121 @@
+.assistant-trigger[aria-expanded='true'] {
+  background: var(--panel-muted);
+  color: var(--text);
+}
+
+.post-assistant-layer {
+  position: absolute;
+  z-index: 4;
+  inset: 8px 12px 65px;
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.post-assistant-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) 44px;
+  box-sizing: border-box;
+  width: min(100%, 300px);
+  height: min(100%, 192px);
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 18%);
+  pointer-events: auto;
+}
+
+.post-assistant-panel:focus {
+  outline: none;
+}
+
+.post-assistant-header,
+.post-assistant-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.post-assistant-header {
+  justify-content: space-between;
+}
+
+.post-assistant-header h3 {
+  margin: 0;
+  padding-inline-start: 4px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.post-assistant-panel button {
+  min-height: 44px;
+  margin: 0;
+}
+
+.post-assistant-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.post-assistant-close svg {
+  width: 15px;
+  height: 15px;
+}
+
+.post-assistant-body {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 2px 4px;
+  scrollbar-gutter: stable;
+}
+
+.post-assistant-body p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.post-assistant-options {
+  display: grid;
+  gap: 2px;
+}
+
+.post-assistant-options button {
+  text-align: start;
+  background: var(--raised);
+}
+
+.post-assistant-options button:hover {
+  background: var(--panel-hover);
+}
+
+.post-assistant-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.post-assistant-footer {
+  justify-content: flex-end;
+}
+
+.post-assistant-footer small {
+  margin-inline: 4px auto;
+  font-size: 11px;
+}
+
+.post-assistant-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  margin: 4px 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}

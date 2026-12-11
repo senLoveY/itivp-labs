@@ -58,6 +58,7 @@ export const searchPeopleAPI = (q, offset, signal) => api.get('/search/people', 
 export const fetchTweetAPI = (id, signal) => api.get('/tweets/' + id, { signal });
 export const tweetImageURL = (id, index, key) => api.getUri({ url: `/tweets/${id}/image`, params: { index, key } });
 export const createTweetAPI = (data) => api.post('/tweets', data);
+export const assistPostAPI = (action, text, signal) => api.post('/ai/post-assist', { action, text }, { signal });
 export const updateTweetAPI = (id, data) => api.put(`/tweets/${id}`, data);
 export const deleteTweetAPI = (id) => api.delete(`/tweets/${id}`);
 export const likeTweetAPI = (id) => api.post(`/tweets/${id}/like`);

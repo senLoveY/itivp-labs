@@ -9,6 +9,7 @@ import SortablePostImages from './SortablePostImages';
 import { moveItem } from './moveItem';
 import TagInput from './TagInput';
 import { collectTags } from './tags';
+import PostAssistant from './PostAssistant';
 import usePostDraft from './usePostDraft';
 
 const POST_LIMIT = 280;
@@ -226,6 +227,16 @@ function TweetForm({ username, sending, onAdd }) {
                   </svg>
                 </button>
               </div>
+              {open && <PostAssistant
+                text={text}
+                onApplyText={suggestion => {
+                  update({ text: suggestion });
+                  textField.current?.focus();
+                }}
+                onApplyTags={suggestion => {
+                  update({ tags: collectTags([...tags, ...suggestion], tagDraft), tagDraft: '' });
+                }}
+              />}
             </div>
             <span className={overLimit ? 'modal-count at-limit' : 'modal-count'}
               title={overLimit ? t('Перед публикацией сократите черновик до 280 символов.') : undefined}>

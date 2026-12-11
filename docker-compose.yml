@@ -55,6 +55,7 @@ services:
       MONGO_URI: mongodb://mongo:27017/${LAB8_MONGO_DB:?Укажите LAB8_MONGO_DB в .env.docker}
       PREFERENCES_SECRET: ${LAB8_PREFERENCES_SECRET:-}
       JWT_SECRET: ${LAB8_JWT_SECRET:?Укажите LAB8_JWT_SECRET в .env.docker}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
