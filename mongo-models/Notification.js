@@ -5,6 +5,8 @@ const notificationSchema = new mongoose.Schema({
     from: { type: String, required: true },
     type: { type: String, enum: ['like', 'comment', 'reply', 'mention'], required: true },
     tweetId: Number,
+    commentId: String,
+    replyId: String,
     text: { type: String, maxlength: 80 },
     read: { type: Boolean, default: false }
 }, { timestamps: true });

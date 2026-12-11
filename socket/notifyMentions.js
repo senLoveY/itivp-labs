@@ -9,7 +9,7 @@ function mentionedUsernames(text) {
     ));
 }
 
-async function notifyMentions({ authorId, from, tweetId, text, previousText = '' }) {
+async function notifyMentions({ authorId, from, tweetId, commentId, replyId, text, previousText = '' }) {
     const previous = mentionedUsernames(previousText);
     const usernames = [...mentionedUsernames(text)].filter(username => !previous.has(username));
     if (!usernames.length) return new Set();
@@ -17,7 +17,7 @@ async function notifyMentions({ authorId, from, tweetId, text, previousText = ''
     try {
         const recipients = await User.findAll({ where: { username: usernames }, attributes: ['id', 'email'] });
         const addresses = recipients.filter(user => user.id !== authorId).map(user => user.email);
-        await Promise.all(addresses.map(to => notify({ to, from, tweetId, text, type: 'mention' })));
+        await Promise.all(addresses.map(to => notify({ to, from, tweetId, commentId, replyId, text, type: 'mention' })));
         return new Set(addresses);
     } catch (error) {
         console.error('Could not send mention notifications:', error);

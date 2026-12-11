@@ -75,6 +75,7 @@ export const fetchAdminAuditAPI = (params, signal) => api.get('/admin/audit', { 
 export const fetchMyStatsAPI = (params, signal) => api.get('/stats/me', { params, signal });
 
 export const fetchCommentCountsAPI = (tweetIds) => api.get('/comments/counts', { params: { tweetIds: tweetIds.join(',') } });
+export const fetchCommentAPI = (id, tweetId, signal) => api.get(`/comments/${id}`, { params: { tweetId }, signal });
 export const fetchCommentsAPI = (tweetId, limit, offset = 0) => api.get('/comments', { params: { tweetId, limit, offset } });
 export const createCommentAPI = (tweetId, text) => api.post('/comments', { tweetId, text });
 export const updateCommentAPI = (id, text) => api.put(`/comments/${id}`, { text });

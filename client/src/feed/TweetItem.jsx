@@ -15,7 +15,7 @@ import { CommentIcon, LinkIcon, PinIcon, EditIcon, TrashIcon, CheckIcon } from '
 import { tweetImageURL } from '../api';
 import { useOnlinePresence } from '../online';
 
-function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost, searchPattern }) {
+function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost, searchPattern, commentTarget }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const postHref = useHref('/tweets/' + tweet.id);
@@ -239,6 +239,7 @@ function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, o
             }}>
             <div className={full ? undefined : 'comments-panel-content'}>
               <CommentSection
+                target={commentTarget}
                 tweetId={tweet.id}
                 full={full}
                 commentsCount={commentsCount}

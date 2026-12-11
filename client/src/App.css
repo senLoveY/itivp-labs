@@ -2662,3 +2662,9 @@ a.author-link:hover,
     max-height: min(350px, calc(100dvh - 16px));
   }
 }
+
+.comment-highlight {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 8px;
+}

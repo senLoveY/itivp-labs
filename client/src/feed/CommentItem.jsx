@@ -41,10 +41,10 @@ function CommentHeader({ author, createdAt, edited, onAuthorClick }) {
   );
 }
 
-function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick }) {
+function CommentItem({ comment, repliesLimit, expandReplies, onChange, onDelete, onAuthorClick }) {
   const { t, language } = usePreferences();
   const user = getCurrentUser();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(expandReplies));
   const threadId = useId();
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
@@ -160,7 +160,8 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
 
   return (
     <div className="comment">
-      <div className={replies.length ? 'thread-entry thread-root has-replies' : 'thread-entry thread-root'}>
+      <div id={'comment-' + comment._id} tabIndex={-1}
+        className={replies.length ? 'thread-entry thread-root has-replies' : 'thread-entry thread-root'}>
         <CommentHeader author={comment.author} createdAt={comment.createdAt}
           edited={comment.editHistory.length > 0} onAuthorClick={onAuthorClick} />
 
@@ -207,7 +208,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
 
             if (reply._id === editingReplyId) {
               return (
-                <div key={reply._id} className="reply thread-entry">
+                <div key={reply._id} className="reply thread-entry" id={'comment-' + reply._id} tabIndex={-1}>
                   <CommentHeader author={reply.author} createdAt={reply.createdAt}
                     edited={Boolean(reply.editedAt)} onAuthorClick={onAuthorClick} />
                   <textarea
@@ -224,7 +225,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
             }
 
             return (
-              <div key={reply._id} className="reply thread-entry">
+              <div key={reply._id} className="reply thread-entry" id={'comment-' + reply._id} tabIndex={-1}>
                 <CommentHeader author={reply.author} createdAt={reply.createdAt}
                   edited={Boolean(reply.editedAt)} onAuthorClick={onAuthorClick} />
                 <p className="comment-text">

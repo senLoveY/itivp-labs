@@ -1,6 +1,6 @@
 import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef } from 'react';
-import { fetchCommentsAPI, createCommentAPI, getCurrentUser } from '../api';
+import { fetchCommentAPI, fetchCommentsAPI, createCommentAPI, getCurrentUser } from '../api';
 import { socket } from '../socket';
 import Loader from '../components/Loader';
 import CommentItem from './CommentItem';
@@ -25,7 +25,7 @@ const PREVIEW = 3;
 const PREVIEW_REPLIES = 2;
 const PAGE = 20;
 
-function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, onAuthorClick }) {
+function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, onAuthorClick, target }) {
   const { t } = usePreferences();
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +37,42 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
   const [loadingMore, setLoadingMore] = useState(false);
   const typing = useRef({ active: false, timer: null });
   const sentinel = useRef(null);
+  const [linked, setLinked] = useState(null);
+  const commentId = target?.comment;
+  const replyId = target?.reply;
+  const targetKey = target?.key;
+  const linkedComment = linked?.key === targetKey ? linked?.comment : null;
+  const targetComment = comments.find(comment => comment._id === commentId) ?? linkedComment;
+  const targetFound = Boolean(targetComment);
+  const replyFound = replyId && targetComment?.replies.some(reply => reply._id === replyId);
+
+  useEffect(() => {
+    if (!commentId) return;
+    const controller = new AbortController();
+    fetchCommentAPI(commentId, tweetId, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setLinked({ key: targetKey, comment: data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLinked({ key: targetKey, comment: null });
+      });
+    return () => controller.abort();
+  }, [commentId, targetKey, tweetId]);
+
+  useEffect(() => {
+    if (loading || !targetFound) return;
+    const entry = document.getElementById('comment-' + (replyFound ? replyId : commentId));
+    if (!entry) return;
+    entry.focus({ preventScroll: true });
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    entry.scrollIntoView({ behavior, block: 'center' });
+    entry.classList.add('comment-highlight');
+    const timer = setTimeout(() => entry.classList.remove('comment-highlight'), 2200);
+    return () => {
+      clearTimeout(timer);
+      entry.classList.remove('comment-highlight');
+    };
+  }, [commentId, loading, replyFound, replyId, targetFound, targetKey]);
 
   useEffect(() => {
     fetchCommentsAPI(tweetId, full ? PAGE : PREVIEW)
@@ -80,11 +116,15 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
     }
 
     function onUpsert(comment) {
-      if (comment.tweetId === tweetId) setComments(prev => upsert(prev, comment));
+      if (comment.tweetId !== tweetId) return;
+      setComments(prev => upsert(prev, comment));
+      setLinked(prev => prev?.comment?._id === comment._id ? { ...prev, comment } : prev);
     }
 
     function onDelete({ id, tweetId: from }) {
-      if (from === tweetId) setComments(prev => prev.filter(c => c._id !== id));
+      if (from !== tweetId) return;
+      setComments(prev => prev.filter(c => c._id !== id));
+      setLinked(prev => prev?.comment?._id === id ? { ...prev, comment: null } : prev);
     }
 
     function onTyping({ tweetId: from, user, typing: isTyping }) {
@@ -155,13 +195,17 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
 
   function replaceComment(updated) {
     setComments(prev => prev.map(c => (c._id === updated._id ? updated : c)));
+    setLinked(prev => prev?.comment?._id === updated._id ? { ...prev, comment: updated } : prev);
   }
 
   function removeComment(id) {
     setComments(prev => prev.filter(c => c._id !== id));
+    setLinked(prev => prev?.comment?._id === id ? { ...prev, comment: null } : prev);
   }
 
-  const visible = full ? comments : comments.slice(0, PREVIEW);
+  const visible = full
+    ? linkedComment && !comments.some(c => c._id === commentId) ? [linkedComment, ...comments] : comments
+    : comments.slice(0, PREVIEW);
   const shown = visible.reduce((n, c) => n + 1 + Math.min(c.replies.length, PREVIEW_REPLIES), 0);
 
   return (
@@ -182,9 +226,13 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       {loading && <Loader />}
       {!loading && !error && comments.length === 0 && <p className="hint">{t('Комментариев пока нет')}</p>}
 
+      {commentId && linked?.key === targetKey && (!targetFound || (replyId && !replyFound)) &&
+        <p className="hint" role="status">{t('Комментарий или ответ недоступен.')}</p>}
+
       {visible.map(comment => (
         <CommentItem
-          key={comment._id}
+          key={comment._id === commentId ? comment._id + targetKey : comment._id}
+          expandReplies={comment._id === commentId && Boolean(replyId)}
           comment={comment}
           repliesLimit={full ? undefined : PREVIEW_REPLIES}
           onChange={replaceComment}

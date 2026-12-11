@@ -29,11 +29,19 @@ function PostDetails({ id, onTagClick, onAuthorClick }) {
     />
   );
 
+  const params = new URLSearchParams(location.search);
+  const objectId = /^[a-f\d]{24}$/i;
+  const comment = params.get('comment');
+  const reply = params.get('reply');
+  const target = objectId.test(comment) ? {
+    comment: comment.toLowerCase(), reply: objectId.test(reply) ? reply.toLowerCase() : null, key: location.key
+  } : undefined;
   const canGoBack = location.state?.fromFeed || location.state?.fromStats;
 
   return (
     <PostPage
       tweet={result.tweet}
+      commentTarget={target}
       onBack={() => canGoBack ? navigate(-1) : navigate('/tweets', { replace: true })}
       onTagClick={onTagClick}
       onAuthorClick={onAuthorClick}

@@ -10,7 +10,7 @@ function errorText(err) {
   return err.response?.data?.error || 'сервер недоступен';
 }
 
-function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
+function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick, commentTarget }) {
   const { t } = usePreferences();
   const user = getCurrentUser();
   const [tweet, setTweet] = useState(initial);
@@ -98,6 +98,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       <TweetItem
         tweet={tweet}
         full
+        commentTarget={commentTarget}
         canReport={Boolean(user?.id) && tweet.authorId !== user?.id}
         canChange={tweet.authorId === user?.id || user?.role === 'admin'}
         commentsCount={commentsCount}

@@ -261,6 +261,8 @@ export const english = {
   'Не удалось найти людей.': 'Could not search for people.',
   'По релевантности': 'By relevance',
   'Сортировка': 'Sort by',
+  'Комментарий или ответ недоступен.': 'The comment or reply is unavailable.',
+  'Лайки на пост': 'Post likes',
   'Никого не найдено': 'No people found',
   'Очистить': 'Clear',
   'Лента': 'Feed',

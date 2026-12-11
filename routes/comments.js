@@ -192,7 +192,7 @@ router.get('/:id', async (req, res) => {
     try {
         const comment = await Comment.findById(req.params.id);
 
-        if (!comment) {
+        if (!comment || (req.query.tweetId !== undefined && String(comment.tweetId) !== req.query.tweetId)) {
             return res.status(404).json({ error: "Comment not found" });
         }
 
@@ -258,8 +258,8 @@ router.post('/', verifyToken, isNotBanned, async (req, res) => {
 
         await emitCommentsCount(tweetId);
         const from = req.user.email;
-        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId, text: comment.text });
-        if (!mentions.has(tweet.author)) await notify({ to: tweet.author, from, type: 'comment', tweetId, text: comment.text });
+        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId, commentId: String(comment._id), text: comment.text });
+        if (!mentions.has(tweet.author)) await notify({ to: tweet.author, from, type: 'comment', tweetId, commentId: String(comment._id), text: comment.text });
         await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while creating comment");
@@ -331,7 +331,7 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
 
         void notifyMentions({
             authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId,
-            text: updated.text, previousText: comment.text
+            commentId: String(updated._id), text: updated.text, previousText: comment.text
         });
         await sendComment(res, 200, updated);
     } catch (error) {
@@ -482,9 +482,10 @@ router.post('/:id/replies', verifyToken, isNotBanned, async (req, res) => {
             replyTo = recipient.email;
         }
 
+        const replyId = new mongoose.Types.ObjectId();
         const comment = await Comment.findByIdAndUpdate(
             req.params.id,
-            { $push: { replies: { author: req.user.email, replyTo, text } } },
+            { $push: { replies: { _id: replyId, author: req.user.email, replyTo, text } } },
             { returnDocument: 'after', runValidators: true }
         );
 
@@ -495,9 +496,10 @@ router.post('/:id/replies', verifyToken, isNotBanned, async (req, res) => {
         await emitCommentsCount(comment.tweetId);
         const from = req.user.email;
         const to = replyTo || comment.author;
-        const replyText = comment.replies.at(-1).text;
-        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId: comment.tweetId, text: replyText });
-        if (!mentions.has(to)) await notify({ to, from, type: 'reply', tweetId: comment.tweetId, text: replyText });
+        const replyText = comment.replies.id(replyId).text;
+        const notificationTarget = { tweetId: comment.tweetId, commentId: String(comment._id), replyId: String(replyId) };
+        const mentions = await notifyMentions({ authorId: req.user.id, from, ...notificationTarget, text: replyText });
+        if (!mentions.has(to)) await notify({ to, from, type: 'reply', ...notificationTarget, text: replyText });
         await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while adding reply");
@@ -627,7 +629,8 @@ router.put('/:id/replies/:replyId', verifyToken, isNotBanned, async (req, res) =
         if (!updated) return res.status(409).json({ error: 'Ответ уже изменился. Обновите страницу.' });
 
         void notifyMentions({
-            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId, text, previousText: reply.text
+            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId,
+            commentId: String(updated._id), replyId: req.params.replyId, text, previousText: reply.text
         });
         await sendComment(res, 200, updated);
     } catch (error) {

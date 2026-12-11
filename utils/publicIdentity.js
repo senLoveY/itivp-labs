@@ -42,7 +42,7 @@ async function publicComments(comments) {
 async function publicNotifications(notifications) {
     const authors = await authorsByEmail(notifications.map(notification => notification.from));
     return notifications.map(notification => {
-        const { to, from, ...data } = notification.toObject();
+        const { to, from, ...data } = notification.toObject?.() ?? notification;
         return { ...data, from: authors.get(from)?.username ?? null };
     });
 }

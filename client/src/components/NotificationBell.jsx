@@ -5,6 +5,15 @@ import { useEffect, useRef, useState } from 'react';
 import { notificationTitles } from '../notifications/useNotifications';
 import { BellIcon } from './Icons';
 
+function notificationURL({ tweetId, commentId, replyId }) {
+  if (!tweetId) return null;
+  const path = '/tweets/' + tweetId;
+  if (!commentId) return path;
+  const query = new URLSearchParams({ comment: commentId });
+  if (replyId) query.set('reply', replyId);
+  return path + '?' + query;
+}
+
 function NotificationBell({ items, unread, markAllRead }) {
   const { t, language } = usePreferences();
   const [open, setOpen] = useState(false);
@@ -50,17 +59,22 @@ function NotificationBell({ items, unread, markAllRead }) {
       {open && (
         <div className="bell-menu">
           {items.length === 0 && <p className="hint bell-empty">{t('Уведомлений пока нет')}</p>}
-          {items.map(n => (
-            <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
-              <div>
-                {n.type === 'mention' && n.tweetId
-                  ? <Link className="mention-link" to={'/tweets/' + n.tweetId} onClick={close}><b>{t(notificationTitles.mention)}</b></Link>
-                  : <b>{t(notificationTitles[n.type] ?? n.type)}</b>} {t('от')} {displayUsername(n.from, t)}
+          {items.map(n => {
+            const url = notificationURL(n);
+            const title = n.actorCount > 1
+              ? t('Лайки на пост') + ' · ' + n.actorCount
+              : t(notificationTitles[n.type] ?? n.type);
+            const label = <><b>{title}</b>{!(n.actorCount > 1) && <> {t('от')} {displayUsername(n.from, t)}</>}</>;
+            return (
+              <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
+                <div>
+                  {url ? <Link className="mention-link" to={url} onClick={close}>{label}</Link> : label}
+                </div>
+                {n.text && <div className="bell-text">«{n.text}»</div>}
+                <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>
               </div>
-              {n.text && <div className="bell-text">«{n.text}»</div>}
-              <div className="hint">{new Date(n.createdAt).toLocaleString(language)}</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
