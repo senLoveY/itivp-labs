@@ -30,6 +30,18 @@ function isAtBottom(element) {
   return element.scrollHeight - element.scrollTop - element.clientHeight < 48;
 }
 
+function ChatEmojiPicker({ panelRef, label, options, selected, onSelect, anchored = false }) {
+  return (
+    <section className={anchored ? 'chat-emoji-picker chat-reaction-picker' : 'chat-emoji-picker'}
+      ref={panelRef} tabIndex={-1} aria-label={label}>
+      {options.map(emoji => (
+        <button key={emoji} type="button" aria-pressed={anchored ? selected === emoji : undefined}
+          onClick={() => onSelect(emoji)}>{emoji}</button>
+      ))}
+    </section>
+  );
+}
+
 export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const { t, language } = usePreferences();
   const { drafts, changeDraft } = useContext(ChatDraftsContext);
@@ -44,7 +56,10 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const textInput = useRef(null);
   const pickerPanel = useRef(null);
   const pickerTrigger = useRef(null);
-  const pickerLabel = picker === 'draft' ? 'Выбрать эмодзи' : 'Выбрать реакцию';
+  const threadElement = useRef(null);
+  const selectedReaction = typeof picker === 'number'
+    ? chat?.messages.find(message => message.id === picker)?.reactions?.[userId]
+    : undefined;
   const [nearBottom, setNearBottom] = useState(true);
   const [visible, setVisible] = useState(() => !document.hidden);
   const area = useRef(null);
@@ -82,6 +97,52 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   useEffect(() => {
     if (active && visible && nearBottom && lastIncoming > (chat?.ownReadId ?? 0)) markLatest(lastIncoming);
   }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId]);
+
+  useLayoutEffect(() => {
+    if (typeof picker !== 'number' || !active) return;
+    const root = threadElement.current;
+    const viewport = area.current;
+    const anchor = pickerTrigger.current;
+    const menu = pickerPanel.current;
+    if (!root || !viewport || !anchor || !menu) return;
+
+    function placeMenu() {
+      const bounds = viewport.getBoundingClientRect();
+      const button = anchor.getBoundingClientRect();
+      const surface = root.getBoundingClientRect();
+      const topEdge = Math.max(bounds.top, 0) + 4;
+      const bottomEdge = Math.min(bounds.top + viewport.clientHeight, window.innerHeight) - 4;
+      if (!anchor.isConnected || button.bottom <= topEdge || button.top >= bottomEdge) {
+        setPicker(null);
+        return;
+      }
+
+      const gap = 4;
+      const leftEdge = Math.max(bounds.left, 0) + gap;
+      const rightEdge = Math.min(bounds.left + viewport.clientWidth, window.innerWidth) - gap;
+      const left = Math.max(leftEdge, Math.min(button.left + (button.width - menu.offsetWidth) / 2,
+        rightEdge - menu.offsetWidth));
+      const above = button.top - menu.offsetHeight - gap;
+      const top = above >= topEdge ? above : Math.max(topEdge, Math.min(button.bottom + gap, bottomEdge - menu.offsetHeight));
+      menu.style.left = (left - surface.left) + 'px';
+      menu.style.top = (top - surface.top) + 'px';
+      menu.dataset.anchored = '';
+    }
+
+    placeMenu();
+    const observer = new ResizeObserver(placeMenu);
+    observer.observe(viewport);
+    observer.observe(anchor);
+    viewport.addEventListener('scroll', placeMenu, { passive: true });
+    window.addEventListener('scroll', placeMenu, { passive: true });
+    window.addEventListener('resize', placeMenu);
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener('scroll', placeMenu);
+      window.removeEventListener('scroll', placeMenu);
+      window.removeEventListener('resize', placeMenu);
+    };
+  }, [picker, active]);
 
   function handleScroll() {
     const bottom = isAtBottom(area.current);
@@ -159,8 +220,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   function chooseEmoji(emoji) {
     setPicker(null);
     if (picker !== 'draft') {
-      const current = chat.messages.find(message => message.id === picker)?.reactions?.[userId];
-      void react(picker, current === emoji ? null : emoji);
+      void react(picker, selectedReaction === emoji ? null : emoji);
       pickerTrigger.current?.focus({ preventScroll: true });
       return;
     }
@@ -201,7 +261,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const messages = [...(chat?.messages ?? []), ...pending];
 
   return (
-    <section className="chat-thread" aria-label={t('Переписка')}>
+    <section ref={threadElement} className="chat-thread" aria-label={t('Переписка')}>
       <header className="chat-thread-header">
         {onBack ? (
           <button type="button" className="chat-back" onClick={onBack} aria-label={t('К списку диалогов')}>‹</button>
@@ -311,17 +371,15 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                   }} />
                 <button type="submit" className="btn-main" disabled={sending || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
               </div>
-              {picker !== null && (
-                <section className="chat-emoji-picker" ref={pickerPanel} tabIndex={-1} aria-label={t(pickerLabel)}>
-                  {(picker === 'draft' ? CHAT_EMOJIS : REACTIONS).map(emoji => (
-                    <button key={emoji} type="button"
-                      aria-pressed={picker === 'draft' ? undefined : chat.messages.find(message => message.id === picker)?.reactions?.[userId] === emoji}
-                      onClick={() => chooseEmoji(emoji)}>{emoji}</button>
-                  ))}
-                </section>
+              {picker === 'draft' && (
+                <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
               )}
             </form>
           ) : <p className="hint chat-composer-notice">{t('Сейчас этому пользователю нельзя написать.')}</p>}
+          {typeof picker === 'number' && chat.canSend && (
+            <ChatEmojiPicker panelRef={pickerPanel} options={REACTIONS} label={t('Выбрать реакцию')}
+              selected={selectedReaction} onSelect={chooseEmoji} anchored />
+          )}
         </>
       )}
     </section>

@@ -45,6 +45,7 @@ export default function ChatPhoto({ peerId, messageId, image, preview }) {
         <img src={src} style={{ aspectRatio: ratio }} alt={t('Фото')} />
       </button>
       <dialog ref={full} className="chat-photo-dialog" aria-label={t('Фото')}
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
         onClick={event => { if (event.target === event.currentTarget) full.current.close(); }}>
         <img src={src} alt={t('Фото')} />
         <button type="button" onClick={() => full.current.close()} aria-label={t('Закрыть')}><CloseIcon /></button>
