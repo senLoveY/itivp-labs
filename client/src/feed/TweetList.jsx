@@ -29,6 +29,8 @@ function TweetList({
   search = '',
   postSearch = false,
   searchFilters,
+  searchPattern,
+  emptyState,
   onSearchChange,
   onAuthorClick,
   onOpenPost
@@ -342,12 +344,15 @@ function TweetList({
         </div>
       )}
 
-      {!loading && !error && tweets.length === 0 && <p className="hint message">{t(following && !search ? 'Здесь появятся посты пользователей, на которых вы подписаны.' : 'Ничего не найдено')}</p>}
+      {!loading && !error && tweets.length === 0 && (emptyState ?? (
+        <p className="hint message">{t(following && !search ? 'Здесь появятся посты пользователей, на которых вы подписаны.' : 'Ничего не найдено')}</p>
+      ))}
 
       {tweets.map(tweet => (
         <TweetItem
           key={tweet.id}
           tweet={tweet}
+          searchPattern={searchPattern}
           canReport={Boolean(userId) && tweet.authorId !== userId}
           canChange={canChange(tweet)}
           commentsCount={commentCounts[tweet.id]}

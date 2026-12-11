@@ -312,6 +312,8 @@ export const english = {
   'Перетащить фото': 'Drag photo',
   'Выбрать эмодзи': 'Choose an emoji',
   'Выбрать реакцию': 'Choose a reaction',
+  'Посты не найдены': 'No posts found',
+  'Искать без фильтров': 'Search without filters',
   'Поставить реакцию': 'React to message',
   'Реакции': 'Reactions',
   'Не удалось сохранить реакцию.': 'Could not save your reaction.',

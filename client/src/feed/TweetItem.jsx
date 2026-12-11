@@ -15,7 +15,7 @@ import { CommentIcon, LinkIcon, PinIcon, EditIcon, TrashIcon, CheckIcon } from '
 import { tweetImageURL } from '../api';
 import { useOnlinePresence } from '../online';
 
-function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost }) {
+function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, onLike, onDelete, onSave, onTogglePin, pinning, onTagClick, onAuthorClick, onOpenPost, searchPattern }) {
   const { t } = usePreferences();
   const authorPath = tweet.author ? '/users/' + encodeURIComponent(tweet.author) : null;
   const postHref = useHref('/tweets/' + tweet.id);
@@ -121,7 +121,7 @@ function TweetItem({ tweet, full = false, canChange, canReport, commentsCount, o
           className={full ? 'tweet-text' : 'tweet-text clickable'}
           onClick={() => !full && !tweet.pending && onOpenPost?.(tweet)}
         >
-          <MentionText text={tweet.content} />
+          <MentionText text={tweet.content} searchPattern={searchPattern} />
         </p>
         {editing && <EditPostDialog tweet={tweet} images={images} onSave={onSave}
           onClose={() => setEditing(false)} />}

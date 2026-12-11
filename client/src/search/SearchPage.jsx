@@ -7,6 +7,13 @@ import { usePreferences } from '../preferences/context';
 import PersonPreview from './PersonPreview';
 import { datePeriodLabel, getSearchFilters, getSearchQuery, searchURL } from './query';
 
+function createSearchPattern(query, exact) {
+  if (!query) return undefined;
+  const terms = exact ? [query] : [...new Set(query.split(/\s+/u))].sort((a, b) => b.length - a.length);
+  const pattern = terms.map(term => term.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&')).join('|');
+  return new RegExp(pattern, 'giu');
+}
+
 function PeopleResults({ query }) {
   const { t } = usePreferences();
   const [results, setResults] = useState(null);
@@ -84,6 +91,8 @@ export default function SearchPage(props) {
   const filterKeys = Object.keys(filters);
   const hasFilters = filterKeys.length > 0;
   const hasSearch = Boolean(query) || (mode === 'posts' && hasFilters);
+  const exact = filters.exact === 'true';
+  const searchPattern = useMemo(() => createSearchPattern(query, exact), [query, exact]);
 
   return (
     <section className="feed search-results" aria-label={t('Результаты поиска')}>
@@ -108,7 +117,13 @@ export default function SearchPage(props) {
       {!hasSearch && <p className="hint message">{t(mode === 'posts' ? 'Введите запрос или выберите фильтры.' : 'Введите запрос для поиска.')}</p>}
       {hasSearch && mode === 'posts' && (
         <TweetList key={query + '|' + new URLSearchParams(filters)} {...props}
-          search={query} postSearch searchFilters={filters} showForm={false} embedded />
+          search={query} postSearch searchFilters={filters} searchPattern={searchPattern} showForm={false} embedded
+          emptyState={(
+            <div className="search-no-results message">
+              <p>{t('Посты не найдены')}</p>
+              {hasFilters && <Link className="search-reset-filters" to={searchURL(query, 'posts')}>{t('Искать без фильтров')}</Link>}
+            </div>
+          )} />
       )}
       {query && mode === 'people' && (
         <>
