@@ -131,9 +131,8 @@ router.get('/:id/image', async (req, res, next) => {
  *         name: sort
  *         schema:
  *           type: string
- *           enum: [new, old, likes]
- *           default: new
- *         description: new – newest first, old – oldest first, likes – most liked first
+ *           enum: [new, old, likes, relevance]
+ *         description: Defaults to relevance for post searches with text, newest first otherwise. Relevance prioritizes full phrase matches.
  *       - in: query
  *         name: from
  *         schema: { type: string, format: date }
@@ -240,7 +239,7 @@ router.get('/', (req, res, next) => {
                 where: sequelize.where(sequelize.fn('strpos', sequelize.col('username'), authorSearch.toLowerCase()), { [Op.gt]: 0 }),
                 attributes: ['email']
             }) : [];
-        const sort = req.query.sort || 'new';
+        const sort = req.query.sort || (advanced && search ? 'relevance' : 'new');
 
         const hashtagsText = sequelize.cast(sequelize.col('hashtags'), 'text');
         const contains = (column, term) => sequelize.where(
@@ -329,7 +328,11 @@ router.get('/', (req, res, next) => {
             likes: [['likesCount', 'DESC'], ['createdAt', 'DESC'], ['id', 'DESC']]
         };
 
-        const order = Object.hasOwn(orders, sort) ? orders[sort] : orders.new;
+        const order = [...(Object.hasOwn(orders, sort) ? orders[sort] : orders.new)];
+        if (sort === 'relevance' && advanced && search) {
+            const phrase = sequelize.escape(search.toLowerCase());
+            order.unshift([sequelize.literal(`(strpos(lower("Tweet"."content"), ${phrase}) > 0) DESC NULLS LAST`)]);
+        }
         if (Number.isInteger(pinnedTweetId)) {
             order.unshift([sequelize.literal(`CASE WHEN "Tweet"."id" = ${pinnedTweetId} THEN 0 ELSE 1 END`), 'ASC']);
         }

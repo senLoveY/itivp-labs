@@ -27,7 +27,7 @@ function TweetList({
   showForm = true,
   showSort = false,
   search = '',
-  postSearch = false,
+  postSearch = false, searchSort,
   searchFilters,
   searchPattern,
   emptyState,
@@ -46,7 +46,8 @@ function TweetList({
 
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
-  const [sort, setSort] = useState('new');
+  const [feedSort, setSort] = useState('new');
+  const sort = searchSort ?? feedSort;
   const [pinning, setPinning] = useState(false);
   const [revision, setRevision] = useState(0);
 

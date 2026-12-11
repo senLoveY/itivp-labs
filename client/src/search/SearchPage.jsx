@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { searchPeopleAPI } from '../api';
 import Loader from '../components/Loader';
 import TweetList from '../feed/TweetList';
@@ -10,7 +10,7 @@ import { datePeriodLabel, getSearchFilters, getSearchQuery, searchURL } from './
 function createSearchPattern(query, exact) {
   if (!query) return undefined;
   const terms = exact ? [query] : [...new Set(query.split(/\s+/u))].sort((a, b) => b.length - a.length);
-  const pattern = terms.map(term => term.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&')).join('|');
+  const pattern = terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
   return new RegExp(pattern, 'giu');
 }
 
@@ -75,6 +75,7 @@ function PeopleResults({ query }) {
 export default function SearchPage(props) {
   const { t } = usePreferences();
   const location = useLocation();
+  const navigate = useNavigate();
   const params = new URLSearchParams(location.search);
   const query = getSearchQuery(location.search);
   const mode = params.get('type') === 'people' ? 'people' : 'posts';
@@ -91,6 +92,9 @@ export default function SearchPage(props) {
   const filterKeys = Object.keys(filters);
   const hasFilters = filterKeys.length > 0;
   const hasSearch = Boolean(query) || (mode === 'posts' && hasFilters);
+  const selectedSort = params.get('sort');
+  const sort = selectedSort === 'new' || selectedSort === 'relevance'
+    ? selectedSort : query ? 'relevance' : 'new';
   const exact = filters.exact === 'true';
   const searchPattern = useMemo(() => createSearchPattern(query, exact), [query, exact]);
 
@@ -98,30 +102,39 @@ export default function SearchPage(props) {
     <section className="feed search-results" aria-label={t('Результаты поиска')}>
       <nav className="list-toolbar segment-bar search-tabs" aria-label={t('Результаты поиска')}>
         <Link className="segment-button" aria-current={mode === 'posts' ? 'page' : undefined}
-          to={searchURL(query, 'posts', filters)}>{t('Посты')}</Link>
+          to={searchURL(query, 'posts', filters, selectedSort)}>{t('Посты')}</Link>
         <Link className="segment-button" aria-current={mode === 'people' ? 'page' : undefined}
-          to={searchURL(query, 'people', filters)}>{t('Люди')}</Link>
+          to={searchURL(query, 'people', filters, selectedSort)}>{t('Люди')}</Link>
       </nav>
+      {mode === 'posts' && hasSearch && (
+        <div className="list-toolbar">
+          <select aria-label={t('Сортировка')} value={sort}
+            onChange={event => navigate(searchURL(query, 'posts', filters, event.target.value))}>
+            <option value="relevance">{t('По релевантности')}</option>
+            <option value="new">{t('Сначала новые')}</option>
+          </select>
+        </div>
+      )}
       {mode === 'posts' && hasFilters && (
         <div className="search-active-filters" aria-label={t('Фильтры поиска')}>
           {filterKeys.map(name => (
             <Link key={name} className="tag search-filter-chip"
-              to={searchURL(query, 'posts', { ...filters, [name]: '' })}
+              to={searchURL(query, 'posts', { ...filters, [name]: '' }, selectedSort)}
               aria-label={t('Убрать фильтр') + ' · ' + filterLabels[name]}>
               {filterLabels[name]} <span aria-hidden="true">×</span>
             </Link>
           ))}
-          <Link className="search-reset-filters" to={searchURL(query, 'posts')}>{t('Сбросить')}</Link>
+          <Link className="search-reset-filters" to={searchURL(query, 'posts', {}, selectedSort)}>{t('Сбросить')}</Link>
         </div>
       )}
       {!hasSearch && <p className="hint message">{t(mode === 'posts' ? 'Введите запрос или выберите фильтры.' : 'Введите запрос для поиска.')}</p>}
       {hasSearch && mode === 'posts' && (
-        <TweetList key={query + '|' + new URLSearchParams(filters)} {...props}
-          search={query} postSearch searchFilters={filters} searchPattern={searchPattern} showForm={false} embedded
+        <TweetList key={query + '|' + sort + '|' + new URLSearchParams(filters)} {...props}
+          search={query} searchSort={sort} postSearch searchFilters={filters} searchPattern={searchPattern} showForm={false} embedded
           emptyState={(
             <div className="search-no-results message">
               <p>{t('Посты не найдены')}</p>
-              {hasFilters && <Link className="search-reset-filters" to={searchURL(query, 'posts')}>{t('Искать без фильтров')}</Link>}
+              {hasFilters && <Link className="search-reset-filters" to={searchURL(query, 'posts', {}, selectedSort)}>{t('Искать без фильтров')}</Link>}
             </div>
           )} />
       )}

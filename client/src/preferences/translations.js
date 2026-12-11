@@ -259,6 +259,8 @@ export const english = {
   'Люди': 'People',
   'Введите запрос для поиска.': 'Enter a search term.',
   'Не удалось найти людей.': 'Could not search for people.',
+  'По релевантности': 'By relevance',
+  'Сортировка': 'Sort by',
   'Никого не найдено': 'No people found',
   'Очистить': 'Clear',
   'Лента': 'Feed',

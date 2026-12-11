@@ -87,7 +87,9 @@ function Workspace({ user, token, setToken }) {
 
   function openSearch(query, type = searchType(query), filters) {
     if (query.trim()) rememberSearch(query, type);
-    navigate(searchURL(query, type, filters));
+    const sort = pathname === '/search' && query.trim() === submittedQuery
+      ? new URLSearchParams(location.search).get('sort') : undefined;
+    navigate(searchURL(query, type, filters, sort));
     if (pathname === '/search') window.scrollTo(0, 0);
   }
 

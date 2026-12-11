@@ -29,10 +29,11 @@ export function getSearchFilters(search) {
     .filter(([name, value]) => name === 'exact' ? value === 'true' : value));
 }
 
-export function searchURL(query, type = searchType(query), filters = {}) {
+export function searchURL(query, type = searchType(query), filters = {}, sort) {
   const params = new URLSearchParams({ q: query.trim().slice(0, SEARCH_LIMIT), type });
   for (const name of SEARCH_FILTERS) {
     if (filters[name]) params.set(name, filters[name]);
   }
+  if (sort) params.set('sort', sort);
   return '/search?' + params;
 }
