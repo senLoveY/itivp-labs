@@ -36,12 +36,11 @@
   inset: calc(100% + 6px) 0 auto auto;
   z-index: 1;
   box-sizing: border-box;
-  display: grid;
-  gap: 10px;
+  display: block;
   width: min(328px, calc(100vw - 72px));
-  max-height: min(490px, calc(100dvh - 76px));
+  height: min(426px, calc(100dvh - 76px));
   padding: 12px;
-  overflow-y: auto;
+  overflow: hidden auto;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: var(--surface);
@@ -49,13 +48,103 @@
   box-shadow: 0 10px 32px rgb(0 0 0 / 16%);
 }
 
-.advanced-search:focus {
+.advanced-search h2:focus {
   outline: none;
 }
 
 .advanced-search h2 {
   margin: 0;
   font-size: 15px;
+}
+
+.advanced-search-screen {
+  display: grid;
+  gap: 10px;
+}
+
+.advanced-search-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.advanced-search-back {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+}
+
+.advanced-search-date-button,
+.advanced-search-periods button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding-inline: 8px;
+  text-align: start;
+  color: var(--text);
+}
+
+.advanced-search-date-button {
+  border: 1px solid var(--border);
+  background: var(--raised);
+}
+
+.advanced-search-date-button small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.advanced-search-periods {
+  display: grid;
+  gap: 3px;
+}
+
+.advanced-search-periods button[aria-pressed='true'] {
+  background: var(--panel-muted);
+  font-weight: 600;
+}
+
+.advanced-search-periods .advanced-search-custom-button {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.advanced-search-chevron,
+.advanced-search-periods .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .advanced-search-screen[data-direction='forward'] {
+    --search-slide-offset: 16px;
+    animation: search-screen-in 180ms ease-out both;
+  }
+
+  .advanced-search-screen[data-direction='back'] {
+    --search-slide-offset: -16px;
+    animation: search-screen-in 180ms ease-out both;
+  }
+}
+
+@keyframes search-screen-in {
+  from { opacity: .35; transform: translateX(var(--search-slide-offset)); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .advanced-search-dates {

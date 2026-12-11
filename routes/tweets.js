@@ -143,6 +143,10 @@ router.get('/:id/image', async (req, res, next) => {
  *         schema: { type: string, format: date }
  *         description: Last publication date, inclusive, in Europe/Minsk
  *       - in: query
+ *         name: period
+ *         schema: { type: string, enum: [day, week, month, quarter, half-year] }
+ *         description: Relative publication period. Use without from or to.
+ *       - in: query
  *         name: tag
  *         schema: { type: string }
  *         description: Exact hashtag, optionally prefixed with #
@@ -264,6 +268,9 @@ router.get('/', (req, res, next) => {
 
         const conditions = [];
         if (filters.tag) conditions.push(contains(hashtagsText, JSON.stringify(filters.tag)));
+        if (filters.periodStart) {
+            conditions.push({ createdAt: { [Op.gte]: sequelize.literal(filters.periodStart), [Op.lte]: sequelize.fn('now') } });
+        }
         if (filters.from || filters.to) {
             const localDate = sequelize.cast(sequelize.fn('timezone', 'Europe/Minsk', sequelize.col('createdAt')), 'date');
             if (filters.from) conditions.push(sequelize.where(localDate, { [Op.gte]: filters.from }));

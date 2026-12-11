@@ -1,6 +1,18 @@
 export const SEARCH_LIMIT = 280;
 
-export const SEARCH_FILTERS = ['from', 'to', 'author', 'tag', 'media', 'exact'];
+export const SEARCH_FILTERS = ['period', 'from', 'to', 'author', 'tag', 'media', 'exact'];
+
+export const DATE_PERIODS = [
+  ['day', 'Последние 24 часа'],
+  ['week', 'Эта неделя'],
+  ['month', 'Этот месяц'],
+  ['quarter', 'Последние 3 месяца'],
+  ['half-year', 'Последние 6 месяцев']
+];
+
+export function datePeriodLabel(period) {
+  return DATE_PERIODS.find(([id]) => id === period)?.[1];
+}
 
 export function getSearchQuery(search) {
   return (new URLSearchParams(search).get('q') ?? '').trim().slice(0, SEARCH_LIMIT);

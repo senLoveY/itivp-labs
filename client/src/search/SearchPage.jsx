@@ -5,7 +5,7 @@ import Loader from '../components/Loader';
 import TweetList from '../feed/TweetList';
 import { usePreferences } from '../preferences/context';
 import PersonPreview from './PersonPreview';
-import { getSearchFilters, getSearchQuery, searchURL } from './query';
+import { datePeriodLabel, getSearchFilters, getSearchQuery, searchURL } from './query';
 
 function PeopleResults({ query }) {
   const { t } = usePreferences();
@@ -73,6 +73,7 @@ export default function SearchPage(props) {
   const mode = params.get('type') === 'people' ? 'people' : 'posts';
   const filters = useMemo(() => getSearchFilters(location.search), [location.search]);
   const filterLabels = {
+    period: t(datePeriodLabel(filters.period) || 'Дата публикации (Минск)'),
     from: t('С даты') + ' ' + filters.from,
     to: t('По дату') + ' ' + filters.to,
     author: '@' + filters.author,
