@@ -1,3 +1,4 @@
+import { openPostDraft } from './postDraftStorage';
 import { normalizeSearchHistory } from '../search/history';
 
 const encoder = new TextEncoder();
@@ -65,6 +66,6 @@ export async function openPreferences({ key, slot }, storage = localStorage) {
   return {
     initial,
     save: preferences.save,
-    draftStorage: encryptedRecord(cryptoKey, 'coursework:v1:post-draft:' + slot, storage)
+    draftStorage: openPostDraft(cryptoKey, slot, encryptedRecord(cryptoKey, 'coursework:v1:post-draft:' + slot, storage))
   };
 }

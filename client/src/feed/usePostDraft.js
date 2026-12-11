@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePreferences } from '../preferences/context';
 
-const EMPTY = { id: null, text: '', tags: [], tagDraft: '' };
+const EMPTY = { id: null, text: '', tags: [], tagDraft: '', images: [] };
 
 export default function usePostDraft() {
   const { draftStorage, loadError } = usePreferences();
@@ -36,7 +36,7 @@ export default function usePostDraft() {
     const next = { ...current.current, ...patch, id: crypto.randomUUID?.() ?? null };
     current.current = next;
     setDraft(next);
-    trackSave(draftStorage?.save(next.text || next.tags.length || next.tagDraft ? next : null));
+    trackSave(draftStorage?.save(next.text || next.tags.length || next.tagDraft || next.images.length ? next : null));
   }
 
   function clear(expected) {

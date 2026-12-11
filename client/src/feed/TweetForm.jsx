@@ -2,7 +2,6 @@ import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
 import { TrashIcon } from '../components/Icons';
-import useObjectURLs from '../hooks/useObjectURLs';
 import UserAvatar from '../components/UserAvatar';
 
 import SortablePostImages from './SortablePostImages';
@@ -19,13 +18,13 @@ function TweetForm({ username, sending, onAdd }) {
   const { t } = usePreferences();
   const [open, setOpen] = useState(false);
   const { draft, update, clear, ready, storageError } = usePostDraft();
-  const { text, tags, tagDraft } = draft;
-  const hasDraft = Boolean(text || tags.length || tagDraft);
+  const { text, tags, tagDraft, images } = draft;
+  const hasDraft = Boolean(text || tags.length || tagDraft || images.length);
   const publishing = useRef(false);
   const overLimit = text.length > POST_LIMIT;
   const canPublish = Boolean(text.trim()) && !overLimit && !sending;
-  const [attachments, setAttachments] = useState([]);
-  const { createURL, releaseURL } = useObjectURLs();
+  const [previews, setPreviews] = useState([]);
+  const previewURLs = useRef(new Map());
   const [imageError, setImageError] = useState('');
   const imagePicker = useRef(null);
   const composer = useRef(null);
@@ -35,10 +34,35 @@ function TweetForm({ username, sending, onAdd }) {
   const dragDepth = useRef(0);
   const [draggingImage, setDraggingImage] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    const urls = previewURLs.current;
+    for (const [file, url] of urls) {
+      if (!images.includes(file)) {
+        URL.revokeObjectURL(url);
+        urls.delete(file);
+      }
+    }
+    for (const file of images) {
+      if (!urls.has(file)) urls.set(file, URL.createObjectURL(file));
+    }
+    const next = images.map(file => ({ id: urls.get(file), src: urls.get(file), alt: file.name }));
+    queueMicrotask(() => { if (active) setPreviews(next); });
+    return () => { active = false; };
+  }, [images]);
+
+  useEffect(() => {
+    const urls = previewURLs.current;
+    return () => {
+      urls.forEach(url => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  }, []);
+
   function attachImages(fileList) {
     const files = Array.from(fileList);
     if (!files.length) return;
-    if (attachments.length + files.length > 4) {
+    if (images.length + files.length > 4) {
       setImageError(t('Можно прикрепить до четырёх изображений.'));
       return;
     }
@@ -52,8 +76,7 @@ function TweetForm({ username, sending, onAdd }) {
       return;
     }
     setImageError('');
-    const added = files.map(file => ({ file, url: createURL(file) }));
-    setAttachments(current => [...current, ...added]);
+    update({ images: [...images, ...files] });
   }
 
   function selectImages(e) {
@@ -90,8 +113,6 @@ function TweetForm({ username, sending, onAdd }) {
 
   function discardDraft(expected) {
     clear(expected);
-    attachments.forEach(({ url }) => releaseURL(url));
-    setAttachments([]);
     setImageError('');
   }
 
@@ -103,7 +124,7 @@ function TweetForm({ username, sending, onAdd }) {
     const hashtags = collectTags(tags, tagDraft);
     setOpen(false);
     try {
-      const ok = await onAdd(text.trim(), hashtags, attachments.map(({ file }) => file));
+      const ok = await onAdd(text.trim(), hashtags, images);
       if (ok) discardDraft(draft);
       else setOpen(true);
     } finally {
@@ -162,7 +183,7 @@ function TweetForm({ username, sending, onAdd }) {
           <div className="modal-head">
             <h2 id={titleId}>{t('Новая публикация')}</h2>
             <div className="composer-tools">
-              <button type="button" className="attachment-button" disabled={!hasDraft && !attachments.length}
+              <button type="button" className="attachment-button" disabled={!hasDraft && !images.length}
                 aria-label={t('Удалить черновик')} title={t('Удалить черновик')} onClick={() => {
                   discardDraft();
                   textField.current?.focus();
@@ -199,12 +220,10 @@ function TweetForm({ username, sending, onAdd }) {
               {storageError && <p className="hint" role="status">{t('Не удалось сохранить черновик в браузере.')}</p>}
               {imageError && <p className="error" role="alert">{imageError}</p>}
               <SortablePostImages
-                items={attachments.map(({ file, url }) => ({ id: url, src: url, alt: file.name }))}
-                onMove={(from, to) => setAttachments(current => moveItem(current, from, to))}
+                items={previews}
+                onMove={(from, to) => update({ images: moveItem(images, from, to) })}
                 onRemove={index => {
-                  const { url } = attachments[index];
-                  releaseURL(url);
-                  setAttachments(current => current.filter(item => item.url !== url));
+                  update({ images: images.filter((_, position) => position !== index) });
                   setImageError('');
                 }} />
             </div>
@@ -219,7 +238,7 @@ function TweetForm({ username, sending, onAdd }) {
                 <button type="button" className="attachment-button"
                   aria-label={t('Прикрепить фото')}
                   title={t('Прикрепить фото (до 4, по 10 МБ)')}
-                  disabled={attachments.length >= 4}
+                  disabled={images.length >= 4}
                   onClick={() => imagePicker.current.click()}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
