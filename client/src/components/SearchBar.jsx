@@ -129,14 +129,14 @@ function SearchBar({ initialQuery, filters, onSearch, onOpenProfile }) {
           inputMode="search"
           enterKeyHint="search"
           role="combobox"
-          aria-label={t('Поиск постов и людей')}
+          aria-label={t('Поиск')}
           aria-autocomplete="list"
           aria-expanded={expanded}
           aria-haspopup={showingHistory ? 'grid' : 'listbox'}
           aria-controls={expanded ? listId : undefined}
           aria-activedescendant={expanded && highlighted ? listId + '-' + highlighted : undefined}
           autoComplete="off"
-          placeholder={t('Поиск постов и людей')}
+          placeholder={t('Поиск')}
           maxLength={SEARCH_LIMIT}
           value={value}
           onFocus={() => setOpen(true)}

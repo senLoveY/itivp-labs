@@ -248,7 +248,6 @@ export const english = {
   'от': 'from',
   'Уведомления': 'Notifications',
   'Уведомлений пока нет': 'No notifications yet',
-  'Поиск постов и людей': 'Search posts and people',
   'Подсказки поиска': 'Search suggestions',
   'Недавние запросы': 'Recent searches',
   'Очистить историю поиска': 'Clear search history',
