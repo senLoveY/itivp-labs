@@ -693,6 +693,19 @@ button.chat-quote:hover {
   background: var(--panel-muted);
 }
 
+.chat-message-menu .btn-danger:is(:hover, :focus-visible) {
+  background: var(--danger-bg);
+}
+
+.chat-confirm-delete {
+  color: var(--surface);
+  background: var(--danger);
+}
+
+.chat-confirm-delete:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--danger) 85%, var(--text));
+}
+
 .chat-message[data-deleted='true'] .chat-bubble {
   background: var(--raised);
   border-color: var(--border);

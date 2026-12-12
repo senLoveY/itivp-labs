@@ -564,12 +564,12 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
               {actionMessage.senderId === userId && chat.canSend && !actionMessage.deletedAt && (
                 <button type="button" onClick={() => openAction(actionMessage, null)}>{t('Изменить')}</button>
               )}
-              <button type="button" disabled={busyAction} onClick={async () => {
+              <button className="btn-danger" type="button" disabled={busyAction} onClick={async () => {
                 setPicker(null);
                 if (await changeMessage(actionMessage.id, { scope: 'me' }) && reply?.id === actionMessage.id) setReply(null);
               }}>{t('Удалить у себя')}</button>
               {actionMessage.senderId === userId && !actionMessage.deletedAt && (
-                <button type="button" onClick={() => openAction(actionMessage, 'everyone')}>{t('Удалить у всех')}</button>
+                <button className="btn-danger" type="button" onClick={() => openAction(actionMessage, 'everyone')}>{t('Удалить у всех')}</button>
               )}
             </section>
           )}
@@ -591,7 +591,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                   value={editText} onChange={event => setEditText(event.target.value)} />}
             <div className="chat-action-dialog-buttons">
               <button className="btn-outline" type="button" disabled={busyAction} onClick={() => setAction(null)}>{t('Отмена')}</button>
-              <button className="btn-main" type="submit"
+              <button className={action.scope ? 'chat-confirm-delete' : 'btn-main'} type="submit"
                 disabled={busyAction || (!action.scope && !editText.trim() && !action.message.image)}>
                 {t(action.scope ? 'Удалить' : 'Сохранить')}
               </button>
