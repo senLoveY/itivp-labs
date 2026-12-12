@@ -8,7 +8,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "${LAB8_POSTGRES_USER:?Укажите LAB8_POSTGRES_USER в .env.docker}", "-d", "${LAB8_POSTGRES_DB:?Укажите LAB8_POSTGRES_DB в .env.docker}"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${LAB8_POSTGRES_USER:?Укажите LAB8_POSTGRES_USER в .env.docker}", "-d", "${LAB8_POSTGRES_DB:?Укажите LAB8_POSTGRES_DB в .env.docker}"]
       interval: 5s
       timeout: 3s
       retries: 15

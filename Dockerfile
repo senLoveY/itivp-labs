@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 FROM base AS migrations
 RUN npm ci --include=dev
-COPY . .
+COPY --chown=node:node . .
 USER node
 CMD ["./node_modules/.bin/sequelize-cli", "db:migrate", "--env", "docker"]
 
