@@ -1,5 +1,6 @@
+import { usePreferences } from '../preferences/context';
 import { useState, useEffect, useRef } from 'react';
-import { fetchCommentsAPI, createCommentAPI, getCurrentUser } from '../api';
+import { fetchCommentAPI, fetchCommentsAPI, createCommentAPI, getCurrentUser } from '../api';
 import { socket } from '../socket';
 import Loader from '../components/Loader';
 import CommentItem from './CommentItem';
@@ -8,9 +9,9 @@ function errorText(err) {
   return err.response?.data?.error || 'сервер недоступен';
 }
 
-function typingText(emails) {
-  if (emails.length === 1) return `${emails[0]} печатает…`;
-  return `${emails.length} ${emails.length < 5 ? 'человека' : 'человек'} печатают…`;
+function typingText(users, t) {
+  if (users.length === 1) return `@${users[0].username} ${t('печатает…')}`;
+  return `${users.length} ${t(users.length < 5 ? 'человека' : 'человек')} ${t('печатают…')}`;
 }
 
 function upsert(list, comment) {
@@ -24,7 +25,8 @@ const PREVIEW = 3;
 const PREVIEW_REPLIES = 2;
 const PAGE = 20;
 
-function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, onAuthorClick }) {
+function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, onAuthorClick, target }) {
+  const { t } = usePreferences();
   const [comments, setComments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -35,6 +37,42 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
   const [loadingMore, setLoadingMore] = useState(false);
   const typing = useRef({ active: false, timer: null });
   const sentinel = useRef(null);
+  const [linked, setLinked] = useState(null);
+  const commentId = target?.comment;
+  const replyId = target?.reply;
+  const targetKey = target?.key;
+  const linkedComment = linked?.key === targetKey ? linked?.comment : null;
+  const targetComment = comments.find(comment => comment._id === commentId) ?? linkedComment;
+  const targetFound = Boolean(targetComment);
+  const replyFound = replyId && targetComment?.replies.some(reply => reply._id === replyId);
+
+  useEffect(() => {
+    if (!commentId) return;
+    const controller = new AbortController();
+    fetchCommentAPI(commentId, tweetId, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setLinked({ key: targetKey, comment: data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLinked({ key: targetKey, comment: null });
+      });
+    return () => controller.abort();
+  }, [commentId, targetKey, tweetId]);
+
+  useEffect(() => {
+    if (loading || !targetFound) return;
+    const entry = document.getElementById('comment-' + (replyFound ? replyId : commentId));
+    if (!entry) return;
+    entry.focus({ preventScroll: true });
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    entry.scrollIntoView({ behavior, block: 'center' });
+    entry.classList.add('comment-highlight');
+    const timer = setTimeout(() => entry.classList.remove('comment-highlight'), 2200);
+    return () => {
+      clearTimeout(timer);
+      entry.classList.remove('comment-highlight');
+    };
+  }, [commentId, loading, replyFound, replyId, targetFound, targetKey]);
 
   useEffect(() => {
     fetchCommentsAPI(tweetId, full ? PAGE : PREVIEW)
@@ -42,7 +80,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
         setComments(res.data.comments);
         setHasMore(res.data.comments.length < res.data.total);
       })
-      .catch(err => setError('Не удалось загрузить комментарии: ' + errorText(err)))
+      .catch(err => setError({ title: 'Не удалось загрузить комментарии:', detail: errorText(err) }))
       .finally(() => setLoading(false));
   }, [tweetId, full]);
 
@@ -54,7 +92,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
         setComments(prev => [...prev, ...res.data.comments.filter(c => !prev.some(p => p._id === c._id))]);
         setHasMore(res.data.comments.length === PAGE);
       })
-      .catch(err => setError('Не удалось загрузить комментарии: ' + errorText(err)))
+      .catch(err => setError({ title: 'Не удалось загрузить комментарии:', detail: errorText(err) }))
       .finally(() => setLoadingMore(false));
   }
 
@@ -69,7 +107,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
   });
 
   useEffect(() => {
-    const me = getCurrentUser()?.email;
+    const me = getCurrentUser()?.id;
 
     function join() {
       socket.emit('tweet:join', tweetId, (res) => {
@@ -78,18 +116,22 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
     }
 
     function onUpsert(comment) {
-      if (comment.tweetId === tweetId) setComments(prev => upsert(prev, comment));
+      if (comment.tweetId !== tweetId) return;
+      setComments(prev => upsert(prev, comment));
+      setLinked(prev => prev?.comment?._id === comment._id ? { ...prev, comment } : prev);
     }
 
     function onDelete({ id, tweetId: from }) {
-      if (from === tweetId) setComments(prev => prev.filter(c => c._id !== id));
+      if (from !== tweetId) return;
+      setComments(prev => prev.filter(c => c._id !== id));
+      setLinked(prev => prev?.comment?._id === id ? { ...prev, comment: null } : prev);
     }
 
-    function onTyping({ tweetId: from, email, typing: isTyping }) {
-      if (from !== tweetId || email === me) return;
+    function onTyping({ tweetId: from, user, typing: isTyping }) {
+      if (from !== tweetId || user.id === me) return;
       setTypers(prev => {
-        const rest = prev.filter(e => e !== email);
-        return isTyping ? [...rest, email] : rest;
+        const rest = prev.filter(activeUser => activeUser.id !== user.id);
+        return isTyping ? [...rest, user] : rest;
       });
     }
 
@@ -145,7 +187,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       setComments(prev => upsert(prev, res.data));
       setText('');
     } catch (err) {
-      setError('Не удалось отправить комментарий: ' + errorText(err));
+      setError({ title: 'Не удалось отправить комментарий:', detail: errorText(err) });
     } finally {
       setSending(false);
     }
@@ -153,13 +195,17 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
 
   function replaceComment(updated) {
     setComments(prev => prev.map(c => (c._id === updated._id ? updated : c)));
+    setLinked(prev => prev?.comment?._id === updated._id ? { ...prev, comment: updated } : prev);
   }
 
   function removeComment(id) {
     setComments(prev => prev.filter(c => c._id !== id));
+    setLinked(prev => prev?.comment?._id === id ? { ...prev, comment: null } : prev);
   }
 
-  const visible = full ? comments : comments.slice(0, PREVIEW);
+  const visible = full
+    ? linkedComment && !comments.some(c => c._id === commentId) ? [linkedComment, ...comments] : comments
+    : comments.slice(0, PREVIEW);
   const shown = visible.reduce((n, c) => n + 1 + Math.min(c.replies.length, PREVIEW_REPLIES), 0);
 
   return (
@@ -167,22 +213,26 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       <form className="comment-form" onSubmit={send}>
         <input
           type="text"
-          placeholder="Написать комментарий..."
+          placeholder={t('Написать комментарий...')}
           value={text}
           onChange={e => changeText(e.target.value)}
           maxLength={280}
         />
-        <button className="btn-main" disabled={sending || !text.trim()}>Отправить</button>
-        {typers.length > 0 && <span className="hint typing">{typingText(typers)}</span>}
+        <button className="btn-main" disabled={sending || !text.trim()}>{t('Отправить')}</button>
+        {typers.length > 0 && <span className="hint typing">{typingText(typers, t)}</span>}
       </form>
 
-      {error && <p className="error comment-error">{error}</p>}
+      {error && <p className="error comment-error">{t(error.title)} {t(error.detail)}</p>}
       {loading && <Loader />}
-      {!loading && !error && comments.length === 0 && <p className="hint">Комментариев пока нет</p>}
+      {!loading && !error && comments.length === 0 && <p className="hint">{t('Комментариев пока нет')}</p>}
+
+      {commentId && linked?.key === targetKey && (!targetFound || (replyId && !replyFound)) &&
+        <p className="hint" role="status">{t('Комментарий или ответ недоступен.')}</p>}
 
       {visible.map(comment => (
         <CommentItem
-          key={comment._id}
+          key={comment._id === commentId ? comment._id + targetKey : comment._id}
+          expandReplies={comment._id === commentId && Boolean(replyId)}
           comment={comment}
           repliesLimit={full ? undefined : PREVIEW_REPLIES}
           onChange={replaceComment}
@@ -194,7 +244,7 @@ function CommentSection({ tweetId, full = false, commentsCount = 0, onShowAll, o
       {full && hasMore && <div ref={sentinel}>{loadingMore && <Loader />}</div>}
       {!full && !loading && commentsCount > shown && (
         <button className="show-all" onClick={onShowAll}>
-          Все комментарии ({commentsCount})
+          {t('Все комментарии (')}{commentsCount})
         </button>
       )}
     </div>

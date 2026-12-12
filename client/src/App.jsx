@@ -1,30 +1,72 @@
-import { useCallback, useEffect, useState } from 'react';
+import { usePreferences } from './preferences/context';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Sidebar from './components/Sidebar';
 import SearchBar from './components/SearchBar';
+import SearchPage from './search/SearchPage';
+import MessagesPage from './messages/MessagesPage';
+import FloatingChats from './messages/FloatingChats';
+import ChatDraftsProvider from './messages/ChatDraftsProvider';
+import { useUnreadChats } from './messages/useMessageRefresh';
+import { getSearchFilters, getSearchQuery, searchType, searchURL } from './search/query';
 import LoginForm from './auth/LoginForm';
 import { PostClockProvider } from './feed/PostTime';
 import TweetList from './feed/TweetList';
+import FeedPage from './feed/FeedPage';
+import SettingsPage from './settings/SettingsPage';
+import MyReportsPage from './reports/MyReportsPage';
 import AdminPanel from './admin/AdminPanel';
+import OverviewTab from './admin/OverviewTab';
+import UsersTab from './admin/UsersTab';
+import LogsTab from './admin/LogsTab';
+import ReportsTab from './admin/ReportsTab';
+import AuditTab from './admin/AuditTab';
 import StatsPage from './stats/StatsPage';
 import MyProfilePage from './profile/MyProfilePage';
 import UserPage from './profile/UserPage';
-import PostPage from './post/PostPage';
+import PostRoute from './routing/PostRoute';
+import PrivateRoute from './routing/PrivateRoute';
+import RouteStatus from './routing/RouteStatus';
+import TabTitle from './routing/TabTitle';
+import useNotifications from './notifications/useNotifications';
 import Toasts from './components/Toasts';
-import { getCurrentUser, setOnTokenExpired, tokenExpired } from './api';
+import { fetchMyProfileAPI, getCurrentUser, setOnTokenExpired, tokenExpired } from './api';
 import { clearCache } from './cache';
 import { socket, connectSocket, disconnectSocket } from './socket';
-import { OnlineContext } from './online';
+import PreferencesProvider from './preferences/PreferencesProvider';
 import './App.css';
 
+function UserRoute({ username: viewerUsername, ...props }) {
+  const { username } = useParams();
+  return <UserPage key={username} {...props} username={username} viewerUsername={viewerUsername} />;
+}
+
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem('token'));
-  const [page, setPage] = useState('feed');
+  const [token, setToken] = useState(() => getCurrentUser() ? localStorage.getItem('token') : null);
+  const user = token ? getCurrentUser() : null;
+
+  return (
+    <PreferencesProvider key={user?.id ?? 'guest'} signedIn={Boolean(user)}>
+      <ChatDraftsProvider>
+        <Workspace user={user} token={token} setToken={setToken} />
+      </ChatDraftsProvider>
+    </PreferencesProvider>
+  );
+}
+
+function Workspace({ user, token, setToken }) {
+  const { t, rememberSearch } = usePreferences();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { pathname } = location;
+  const onMessagesPage = /^\/messages(?:\/|$)/.test(pathname);
+  const onAdminPage = /^\/admin(?:\/|$)/i.test(pathname);
+  const unreadChats = useUnreadChats(Boolean(user));
+  const [username, setUsername] = useState('');
+  const [accountRole, setAccountRole] = useState(user?.role);
   const [avatarVersion, setAvatarVersion] = useState(0);
-  const [profileEmail, setProfileEmail] = useState('');
-  const [post, setPost] = useState(null);
-  const [backPage, setBackPage] = useState('feed');
-  const [search, setSearch] = useState('');
-  const [online, setOnline] = useState(new Set());
+  const submittedQuery = pathname === '/search' ? getSearchQuery(location.search) : '';
+  const searchFilters = pathname === '/search' ? getSearchFilters(location.search) : {};
   const [toasts, setToasts] = useState([]);
   const [connectionLost, setConnectionLost] = useState(false);
 
@@ -33,52 +75,58 @@ function App() {
     setToasts(prev => [...prev, { id, text }]);
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3000);
   }, []);
+  const notifications = useNotifications(Boolean(user), showToast);
+
+  const showReconnectToast = useEffectEvent(() => showToast(t('Соединение восстановлено')));
 
   function logout() {
     localStorage.removeItem('token');
-    localStorage.removeItem('email');
     clearCache();
-    setPage('feed');
-    setSearch('');
     setToken(null);
   }
 
-  function changeSearch(value) {
-    setSearch(value);
-    if (!['feed', 'profile', 'user'].includes(page)) {
-      setPage('feed');
-    }
+  function openSearch(query, type = searchType(query), filters) {
+    if (query.trim()) rememberSearch(query, type);
+    const sort = pathname === '/search' && query.trim() === submittedQuery
+      ? new URLSearchParams(location.search).get('sort') : undefined;
+    navigate(searchURL(query, type, filters, sort));
+    if (pathname === '/search') window.scrollTo(0, 0);
+  }
+
+  function openFoundProfile(author) {
+    rememberSearch('@' + author, 'profile');
+    openProfile(author);
   }
 
   useEffect(() => {
     setOnTokenExpired(logout);
+    return () => setOnTokenExpired(() => {});
   });
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const controller = new AbortController();
+    fetchMyProfileAPI(controller.signal)
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setUsername(current => current || data.user.username);
+        setAccountRole(data.user.role);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [user?.id]);
 
   useEffect(() => {
     if (!token) return;
 
-    function onList(list) {
-      setOnline(new Set(list));
-    }
-
-    function onUserOnline(email) {
-      setOnline(prev => new Set(prev).add(email));
-      showToast(`${email} в сети`);
-    }
-
-    function onUserOffline(email) {
-      setOnline(prev => {
-        const next = new Set(prev);
-        next.delete(email);
-        return next;
-      });
-      showToast(`${email} вышел`);
-    }
-
     let lost = false;
 
     function onConnect() {
-      if (lost) showToast('Соединение восстановлено');
+      if (lost) showReconnectToast();
       lost = false;
       setConnectionLost(false);
     }
@@ -99,123 +147,115 @@ function App() {
       setConnectionLost(true);
     }
 
-    socket.on('users:online', onList);
-    socket.on('user:online', onUserOnline);
-    socket.on('user:offline', onUserOffline);
+    function onRoleChange({ role }) {
+      setAccountRole(role);
+    }
+
+    socket.on('account:role', onRoleChange);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('connect_error', onConnectError);
     connectSocket();
 
     return () => {
-      socket.off('users:online', onList);
-      socket.off('user:online', onUserOnline);
-      socket.off('user:offline', onUserOffline);
+      socket.off('account:role', onRoleChange);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('connect_error', onConnectError);
       disconnectSocket();
-      setOnline(new Set());
       setConnectionLost(false);
     };
-  }, [token, showToast]);
+  }, [token]);
 
   function openPost(tweet) {
-    setPost(tweet);
-    setBackPage(page);
-    setPage('post');
-    window.scrollTo(0, 0);
+    navigate('/tweets/' + tweet.id, { state: { fromFeed: true } });
   }
 
-  const closePost = useCallback(() => setPage(backPage), [backPage]);
-
-  function openProfile(email) {
-    if (email === localStorage.getItem('email')) {
-      setPage('profile');
-    } else {
-      setProfileEmail(email);
-      setPage('user');
-    }
-    window.scrollTo(0, 0);
+  function openProfile(author) {
+    if (author) navigate('/users/' + encodeURIComponent(author));
   }
 
-  if (!token) {
-    return <LoginForm onLogin={setToken} />;
+  function handleLogin(newToken) {
+    setToken(newToken);
+    const from = location.state?.from;
+    navigate(from ? from.pathname + from.search + from.hash : '/tweets', { replace: true });
   }
 
-  const isAdmin = getCurrentUser()?.role === 'admin';
+  const isAdmin = accountRole === 'admin';
+  const listProps = {
+    username,
+    onSearchChange: openSearch,
+    onAuthorClick: openProfile,
+    onOpenPost: openPost
+  };
 
   return (
-    <OnlineContext.Provider value={online}>
-      <PostClockProvider>
-        <div className="layout">
-          <Sidebar
-            email={localStorage.getItem('email')}
-            avatarVersion={avatarVersion}
-            isAdmin={isAdmin}
-            page={page}
-            onlineCount={online.size}
-            onChangePage={setPage}
-            onLogout={logout}
-            onToast={showToast}
-          />
-
-          <main className={['stats', 'admin'].includes(page) ? 'main wide' : 'main'}>
-            <SearchBar value={search} onChange={changeSearch} />
-            {page === 'feed' && (
-              <TweetList
-                key="feed"
-                search={search}
-                onSearchChange={changeSearch}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
+    <PostClockProvider>
+      <TabTitle signedIn={Boolean(user)} unread={notifications.unread + unreadChats} />
+      <Routes>
+        <Route path="/login" element={user ? <Navigate to="/tweets" replace /> : <LoginForm onLogin={handleLogin} />} />
+        <Route element={<PrivateRoute user={user} />}>
+          <Route element={
+            <div className={onAdminPage ? 'layout layout-admin' : pathname === '/stats' || onMessagesPage ? 'layout layout-wide' : 'layout'}>
+              <Sidebar
+                username={username}
+                avatarVersion={avatarVersion}
+                isAdmin={isAdmin}
+                unreadChats={unreadChats}
+                notifications={notifications}
+                onLogout={logout}
               />
-            )}
-            {page === 'profile' && (
+              {!onAdminPage && <SearchBar key={pathname + '|' + submittedQuery} initialQuery={submittedQuery} filters={searchFilters} onSearch={openSearch} onOpenProfile={openFoundProfile} />}
+              <main className="main">
+                <Outlet />
+              </main>
+            </div>
+          }>
+            <Route index element={<Navigate to="/tweets" replace />} />
+            <Route path="tweets" element={<FeedPage {...listProps} />} />
+            <Route path="tweets/:id" element={<PostRoute onTagClick={openSearch} onAuthorClick={openProfile} />} />
+            <Route path="search" element={<SearchPage {...listProps} />} />
+            <Route path="messages/:peerId?" element={<MessagesPage userId={user?.id} />} />
+            <Route path="profile" element={
               <TweetList
                 key="profile"
-                author={localStorage.getItem('email')}
-                header={<MyProfilePage version={avatarVersion} onSaved={() => {
+                author={username}
+                enabled={Boolean(username)}
+                header={<MyProfilePage version={avatarVersion} onLoaded={setUsername} onSaved={profile => {
+                  clearCache();
+                  setUsername(profile.username);
                   setAvatarVersion(value => value + 1);
-                  showToast('Профиль сохранён');
+                  showToast(t('Профиль сохранён'));
                 }} />}
-                title="Публикации"
+                title={t('Публикации')}
                 showForm={false}
                 showSort
-                search={search}
-                onSearchChange={changeSearch}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
+                {...listProps}
               />
-            )}
-            {page === 'user' && (
-              <UserPage
-                email={profileEmail}
-                search={search}
-                onSearchChange={changeSearch}
-                onBack={() => setPage('feed')}
-                onAuthorClick={openProfile}
-                onOpenPost={openPost}
-              />
-            )}
-            {page === 'post' && post && (
-              <PostPage
-                key={post.id}
-                tweet={post}
-                onBack={closePost}
-                onTagClick={changeSearch}
-                onAuthorClick={openProfile}
-              />
-            )}
-            {page === 'stats' && <StatsPage />}
-            {page === 'admin' && isAdmin && <AdminPanel />}
-          </main>
-        </div>
+            } />
+            <Route path="users/:username" element={<UserRoute onBack={() => navigate('/tweets')} {...listProps} />} />
+            <Route path="stats" element={<StatsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="my-reports" element={<MyReportsPage />} />
+            <Route element={<PrivateRoute user={user && { ...user, role: accountRole }} admin />}>
+              <Route path="admin" element={<AdminPanel />}>
+                <Route index element={<Navigate to="overview" replace />} />
+                <Route path="overview" element={<OverviewTab />} />
+                <Route path="users" element={<UsersTab userId={user?.id} onToast={showToast} />} />
+                <Route path="logs" element={<LogsTab />} />
+                <Route path="reports" element={<ReportsTab onToast={showToast} />} />
+                <Route path="audit" element={<AuditTab />} />
+              </Route>
+            </Route>
+            <Route path="*" element={<RouteStatus message="Страница не найдена." />} />
+          </Route>
+        </Route>
+      </Routes>
+      {user && <FloatingChats userId={user.id} unread={unreadChats} hidden={onMessagesPage} />}
 
-        {connectionLost && <div className="connection-lost">Нет соединения с сервером, переподключение…</div>}
-        <Toasts toasts={toasts} />
-      </PostClockProvider>
-    </OnlineContext.Provider>
+      {connectionLost && <div className="connection-lost">{t('Нет соединения с сервером, переподключение…')}</div>}
+      <Toasts toasts={toasts} />
+    </PostClockProvider>
   );
 }
 

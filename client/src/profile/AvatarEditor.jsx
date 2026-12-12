@@ -1,3 +1,4 @@
+import { usePreferences } from '../preferences/context';
 import { useEffect, useId, useRef, useState } from 'react';
 import useObjectURLs from '../hooks/useObjectURLs';
 import CloseIcon from '../components/CloseIcon';
@@ -15,6 +16,7 @@ export function CameraIcon() {
 const formats = 'image/jpeg,image/png,image/webp,image/gif,image/avif';
 
 export default function AvatarEditor({ initialURL, onClose, onApply }) {
+  const { t } = usePreferences();
   const dialog = useRef(null);
   const picker = useRef(null);
   const frame = useRef(null);
@@ -43,11 +45,11 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
   function choose(next) {
     if (!next || busy) return;
     if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(next.name) && !formats.split(',').includes(next.type)) {
-      setError('Выбери фото в формате JPEG, PNG, WebP, GIF или AVIF.');
+      setError(t('Выбери фото в формате JPEG, PNG, WebP, GIF или AVIF.'));
       return;
     }
     if (next.size > 10 * 1024 * 1024) {
-      setError('Фото должно весить не больше 10 МБ.');
+      setError(t('Фото должно весить не больше 10 МБ.'));
       return;
     }
     setError('');
@@ -80,7 +82,7 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
     canvas.width = canvas.height = 512;
     const context = canvas.getContext('2d');
     if (!context) {
-      setError('Не удалось обработать фото.');
+      setError(t('Не удалось обработать фото.'));
       return;
     }
     context.drawImage(photo.current, left * 512, top * 512, width * 512, height * 512);
@@ -88,7 +90,7 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
     canvas.toBlob(blob => {
       if (!blob) {
         setBusy(false);
-        setError('Не удалось обработать фото.');
+        setError(t('Не удалось обработать фото.'));
         return;
       }
       onApply(new File([blob], 'avatar.png', { type: 'image/png' }));
@@ -100,8 +102,8 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
       onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}
       onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="modal-head">
-        <h2 id={title}>Фото профиля</h2>
-        <button type="button" className="modal-cancel centered-close" aria-label="Закрыть" disabled={busy} onClick={onClose}>
+        <h2 id={title}>{t('Фото профиля')}</h2>
+        <button type="button" className="modal-cancel centered-close" aria-label={t('Закрыть')} disabled={busy} onClick={onClose}>
           <CloseIcon />
         </button>
       </div>
@@ -111,7 +113,7 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
         if (!e.dataTransfer.types.includes('Files')) return;
         e.preventDefault();
         if (e.dataTransfer.files.length === 1) choose(e.dataTransfer.files[0]);
-        else setError('Выбери одно фото.');
+        else setError(t('Выбери одно фото.'));
       }}>
         <div className="avatar-crop" ref={frame}
           onPointerDown={e => {
@@ -123,8 +125,8 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
           {url ? <img key={url} ref={photo} src={url} alt="" draggable={false}
             style={{ width: `${width * 100}%`, height: `${height * 100}%`, left: `${left * 100}%`, top: `${top * 100}%` }}
             onLoad={e => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-            onError={() => { setSize(null); setError('Браузер не смог открыть это фото.'); }} />
-            : initialURL ? <img className="avatar-crop-current" src={initialURL} alt="Текущая аватарка" />
+            onError={() => { setSize(null); setError(t('Браузер не смог открыть это фото.')); }} />
+            : initialURL ? <img className="avatar-crop-current" src={initialURL} alt={t('Текущая аватарка')} />
               : <CameraIcon />}
         </div>
         <input ref={picker} type="file" hidden accept={formats} onChange={e => {
@@ -132,21 +134,21 @@ export default function AvatarEditor({ initialURL, onClose, onApply }) {
           e.target.value = '';
         }} />
         <button type="button" className="btn-outline avatar-pick" disabled={busy} onClick={() => picker.current.click()}>
-          <CameraIcon /> {url ? 'Выбрать другое фото' : 'Выбрать фото'}
+          <CameraIcon /> {url ? t('Выбрать другое фото') : t('Выбрать фото')}
         </button>
         {size ? <div className="avatar-crop-controls">
-          <label>Масштаб <input type="range" min="1" max="3" step="0.01" value={zoom}
+          <label>{t('Масштаб')} <input type="range" min="1" max="3" step="0.01" value={zoom}
             onChange={e => setZoom(Number(e.target.value))} /></label>
-          {width > 1 && <label>По горизонтали <input type="range" min="-1" max="1" step="0.01" value={position.x}
+          {width > 1 && <label>{t('По горизонтали')} <input type="range" min="-1" max="1" step="0.01" value={position.x}
             onChange={e => setPosition(p => ({ ...p, x: Number(e.target.value) }))} /></label>}
-          {height > 1 && <label>По вертикали <input type="range" min="-1" max="1" step="0.01" value={position.y}
+          {height > 1 && <label>{t('По вертикали')} <input type="range" min="-1" max="1" step="0.01" value={position.y}
             onChange={e => setPosition(p => ({ ...p, y: Number(e.target.value) }))} /></label>}
-        </div> : <span className="hint">Можно перетащить фото сюда</span>}
+        </div> : <span className="hint">{t('Можно перетащить фото сюда')}</span>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
       <div className="modal-foot avatar-editor-footer">
-        <button type="button" onClick={onClose} disabled={busy}>Отмена</button>
-        <button type="button" className="btn-main" onClick={apply} disabled={!size || busy}>Применить</button>
+        <button type="button" onClick={onClose} disabled={busy}>{t('Отмена')}</button>
+        <button type="button" className="btn-main" onClick={apply} disabled={!size || busy}>{t('Применить')}</button>
       </div>
     </dialog>
   );

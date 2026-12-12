@@ -1,3 +1,7 @@
+import MentionText from '../components/MentionText';
+import ReportButton from '../reports/ReportButton';
+import displayUsername from '../profile/displayUsername';
+import { usePreferences } from '../preferences/context';
 import { useId, useState } from 'react';
 import {
   updateCommentAPI,
@@ -11,7 +15,7 @@ import {
 } from '../api';
 import UserAvatar from '../components/UserAvatar';
 import PostTime from './PostTime';
-import { HeartIcon } from '../components/Icons';
+import LikeButton from '../components/LikeButton';
 
 function repliesWord(n) {
   if (n % 10 === 1 && n % 100 !== 11) return 'ответ';
@@ -22,23 +26,25 @@ function repliesWord(n) {
 const INITIAL_REPLIES = 2;
 
 function CommentHeader({ author, createdAt, edited, onAuthorClick }) {
+  const { t } = usePreferences();
   return (
     <>
-      <button type="button" className="thread-avatar" onClick={() => onAuthorClick(author)} aria-label={`Профиль: ${author}`}>
-        <UserAvatar email={author} as="span" />
+      <button type="button" className="thread-avatar" onClick={() => onAuthorClick(author)} aria-label={`${t('Профиль:')} ${displayUsername(author, t)}`}>
+        <UserAvatar username={author} as="span" />
       </button>
       <div className="comment-top">
-        <button type="button" className="thread-author" onClick={() => onAuthorClick(author)}>{author}</button>
+        <button type="button" className="thread-author" onClick={() => onAuthorClick(author)}>{displayUsername(author, t)}</button>
         <PostTime value={createdAt} />
-        {edited && <span className="hint">· изменено</span>}
+        {edited && <span className="hint">{t('· изменено')}</span>}
       </div>
     </>
   );
 }
 
-function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick }) {
+function CommentItem({ comment, repliesLimit, expandReplies, onChange, onDelete, onAuthorClick }) {
+  const { t, language } = usePreferences();
   const user = getCurrentUser();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(expandReplies));
   const threadId = useId();
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState('');
@@ -50,12 +56,12 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const canChange = comment.author === user?.email || user?.role === 'admin';
+  const canChange = comment.authorId === user?.id || user?.role === 'admin';
   const limit = repliesLimit ?? INITIAL_REPLIES;
   const replies = expanded ? comment.replies : comment.replies.slice(0, limit);
   const canToggle = comment.replies.length > limit;
   const hiddenReplies = comment.replies.length - replies.length;
-  const liked = comment.likedBy?.includes(user?.email);
+  const liked = comment.likedBy?.includes(user?.id);
 
   async function run(request, onSuccess, failText) {
     setBusy(true);
@@ -64,7 +70,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
       const res = await request();
       onSuccess(res.data);
     } catch (err) {
-      setError(failText + ': ' + (err.response?.data?.error || 'сервер недоступен'));
+      setError(failText + ': ' + (err.response?.data?.error || t('сервер недоступен')));
     } finally {
       setBusy(false);
     }
@@ -83,7 +89,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         onChange(data);
         setEditing(false);
       },
-      'Не удалось изменить комментарий'
+      t('Не удалось изменить комментарий')
     );
   }
 
@@ -91,12 +97,12 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
     run(
       () => deleteCommentAPI(comment._id),
       () => onDelete(comment._id),
-      'Не удалось удалить комментарий'
+      t('Не удалось удалить комментарий')
     );
   }
 
   function like() {
-    run(() => likeCommentAPI(comment._id), onChange, 'Не удалось поставить лайк');
+    run(() => likeCommentAPI(comment._id), onChange, t('Не удалось поставить лайк'));
   }
 
   function toggleReply(target = '') {
@@ -119,7 +125,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         setReplying(false);
         setExpanded(true);
       },
-      'Не удалось отправить ответ'
+      t('Не удалось отправить ответ')
     );
   }
 
@@ -136,25 +142,26 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         onChange(data);
         setEditingReplyId(null);
       },
-      'Не удалось изменить ответ'
+      t('Не удалось изменить ответ')
     );
   }
 
   function likeReply(replyId) {
-    run(() => likeReplyAPI(comment._id, replyId), onChange, 'Не удалось поставить лайк');
+    run(() => likeReplyAPI(comment._id, replyId), onChange, t('Не удалось поставить лайк'));
   }
 
   function removeReply(replyId) {
     run(
       () => deleteReplyAPI(comment._id, replyId),
       data => onChange(data),
-      'Не удалось удалить ответ'
+      t('Не удалось удалить ответ')
     );
   }
 
   return (
     <div className="comment">
-      <div className={replies.length ? 'thread-entry thread-root has-replies' : 'thread-entry thread-root'}>
+      <div id={'comment-' + comment._id} tabIndex={-1}
+        className={replies.length ? 'thread-entry thread-root has-replies' : 'thread-entry thread-root'}>
         <CommentHeader author={comment.author} createdAt={comment.createdAt}
           edited={comment.editHistory.length > 0} onAuthorClick={onAuthorClick} />
 
@@ -167,24 +174,22 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
               maxLength={280}
               autoFocus
             />
-            <button className="btn-main" onClick={saveEdit} disabled={busy}>Сохранить</button>
-            <button onClick={() => setEditing(false)}>Отмена</button>
+            <button className="btn-main" onClick={saveEdit} disabled={busy}>{t('Сохранить')}</button>
+            <button onClick={() => setEditing(false)}>{t('Отмена')}</button>
           </div>
         ) : (
-          <p className="comment-text">{comment.text}</p>
+          <p className="comment-text"><MentionText text={comment.text} /></p>
         )}
 
         {!editing && (
           <div className="comment-buttons">
-            <button className={liked ? 'like-btn liked' : 'like-btn'} onClick={like} disabled={busy}>
-              <HeartIcon />
-              {comment.likes}
-            </button>
-            <button onClick={() => toggleReply()} disabled={busy}>Ответить</button>
+            <LikeButton count={comment.likes} liked={Boolean(liked)} onClick={like} disabled={busy} />
+            <button onClick={() => toggleReply()} disabled={busy}>{t('Ответить')}</button>
+            {user && comment.authorId !== user.id && <ReportButton targetType="comment" targetId={comment._id} disabled={busy} />}
             {canChange && (
               <>
-                <button onClick={startEdit} disabled={busy}>Изменить</button>
-                <button onClick={remove} disabled={busy}>Удалить</button>
+                <button onClick={startEdit} disabled={busy}>{t('Изменить')}</button>
+                <button onClick={remove} disabled={busy}>{t('Удалить')}</button>
               </>
             )}
           </div>
@@ -197,13 +202,13 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
       {replies.length > 0 && (
         <div className="replies" id={threadId}>
           {replies.map(reply => {
-            const liked = reply.likedBy?.includes(user?.email);
-            const canEditReply = reply.author === user?.email || user?.role === 'admin';
-            const canDelete = reply.author === user?.email || canChange;
+            const liked = reply.likedBy?.includes(user?.id);
+            const canEditReply = reply.authorId === user?.id || user?.role === 'admin';
+            const canDelete = reply.authorId === user?.id || canChange;
 
             if (reply._id === editingReplyId) {
               return (
-                <div key={reply._id} className="reply thread-entry">
+                <div key={reply._id} className="reply thread-entry" id={'comment-' + reply._id} tabIndex={-1}>
                   <CommentHeader author={reply.author} createdAt={reply.createdAt}
                     edited={Boolean(reply.editedAt)} onAuthorClick={onAuthorClick} />
                   <textarea
@@ -213,39 +218,36 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
                     maxLength={280}
                     autoFocus
                   />
-                  <button className="btn-main" onClick={saveEditReply} disabled={busy}>Сохранить</button>
-                  <button onClick={() => setEditingReplyId(null)}>Отмена</button>
+                  <button className="btn-main" onClick={saveEditReply} disabled={busy}>{t('Сохранить')}</button>
+                  <button onClick={() => setEditingReplyId(null)}>{t('Отмена')}</button>
                 </div>
               );
             }
 
             return (
-              <div key={reply._id} className="reply thread-entry">
+              <div key={reply._id} className="reply thread-entry" id={'comment-' + reply._id} tabIndex={-1}>
                 <CommentHeader author={reply.author} createdAt={reply.createdAt}
                   edited={Boolean(reply.editedAt)} onAuthorClick={onAuthorClick} />
                 <p className="comment-text">
                   {reply.replyTo && (
                     <span className="mention author-link" onClick={() => onAuthorClick(reply.replyTo)}>
-                      @{reply.replyTo}
+                      {displayUsername(reply.replyTo, t)}
                     </span>
                   )}
-                  {reply.text}
+                  <MentionText text={reply.text} />
                 </p>
                 <div className="comment-buttons">
-                  <button
-                    className={liked ? 'like-btn liked' : 'like-btn'}
-                    onClick={() => likeReply(reply._id)}
-                    disabled={busy}
-                  >
-                    <HeartIcon />
-                    {reply.likes}
-                  </button>
-                  <button onClick={() => toggleReply(reply.author)} disabled={busy}>Ответить</button>
+                  <LikeButton count={reply.likes} liked={Boolean(liked)}
+                    onClick={() => likeReply(reply._id)} disabled={busy} />
+                  <button onClick={() => toggleReply(reply.author)} disabled={busy}>{t('Ответить')}</button>
+                  {user && reply.authorId !== user.id && (
+                    <ReportButton targetType="reply" targetId={reply._id} commentId={comment._id} disabled={busy} />
+                  )}
                   {canEditReply && (
-                    <button onClick={() => startEditReply(reply)} disabled={busy}>Изменить</button>
+                    <button onClick={() => startEditReply(reply)} disabled={busy}>{t('Изменить')}</button>
                   )}
                   {canDelete && (
-                    <button onClick={() => removeReply(reply._id)} disabled={busy}>Удалить</button>
+                    <button onClick={() => removeReply(reply._id)} disabled={busy}>{t('Удалить')}</button>
                   )}
                 </div>
               </div>
@@ -258,7 +260,7 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         <button type="button" className="thread-toggle"
           aria-expanded={expanded} aria-controls={threadId}
           onClick={() => setExpanded(value => !value)}>
-          {expanded ? 'Свернуть ответы' : `Показать ещё ${hiddenReplies} ${repliesWord(hiddenReplies)}`}
+          {expanded ? t('Свернуть ответы') : `${t('Показать ещё')} ${hiddenReplies} ${language === 'en' ? (hiddenReplies === 1 ? 'reply' : 'replies') : repliesWord(hiddenReplies)}`}
         </button>
       )}
 
@@ -266,13 +268,13 @@ function CommentItem({ comment, repliesLimit, onChange, onDelete, onAuthorClick 
         <form key={replyTo} className="comment-form reply-form" onSubmit={sendReply}>
           <input
             type="text"
-            placeholder={`Ответ для ${replyTo || comment.author}`}
+            placeholder={`${t('Ответ для')} ${displayUsername(replyTo || comment.author, t)}`}
             value={replyText}
             onChange={e => setReplyText(e.target.value)}
             maxLength={280}
             autoFocus
           />
-          <button className="btn-main" disabled={busy || !replyText.trim()}>Ответить</button>
+          <button className="btn-main" disabled={busy || !replyText.trim()}>{t('Ответить')}</button>
         </form>
       )}
     </div>

@@ -1,48 +1,54 @@
-import { ChartIcon, CompassIcon, LogoutIcon, ShieldIcon, UserIcon } from './Icons';
+import { usePreferences } from '../preferences/context';
+import { NavLink } from 'react-router-dom';
+import { ChartIcon, CommentIcon, CompassIcon, FlagIcon, LogoutIcon, SettingsIcon, ShieldIcon, UserIcon } from './Icons';
 import UserAvatar from './UserAvatar';
 import NotificationBell from './NotificationBell';
 
-function Sidebar({ email, avatarVersion, isAdmin, page, onlineCount, onChangePage, onLogout, onToast }) {
+function Sidebar({ username, avatarVersion, isAdmin, unreadChats, notifications, onLogout }) {
+  const { t } = usePreferences();
   const pages = [
-    { id: 'feed', title: 'Лента', icon: <CompassIcon /> },
-    { id: 'profile', title: 'Профиль', icon: <UserIcon /> },
-    { id: 'stats', title: 'Статистика', icon: <ChartIcon /> }
+    { path: '/tweets', title: t('Лента'), icon: <CompassIcon /> },
+    { path: '/messages', title: t('Сообщения'), icon: <CommentIcon />, unread: unreadChats },
+    { path: '/profile', title: t('Профиль'), icon: <UserIcon /> },
+    { path: '/stats', title: t('Статистика'), icon: <ChartIcon /> },
+    { path: '/my-reports', title: t('Мои жалобы'), icon: <FlagIcon /> }
   ];
-  if (isAdmin) pages.push({ id: 'admin', title: 'Админка', icon: <ShieldIcon /> });
+  if (isAdmin) pages.push({ path: '/admin', title: t('Админка'), icon: <ShieldIcon /> });
+  pages.push({ path: '/settings', title: t('Настройки'), icon: <SettingsIcon /> });
 
   return (
     <aside className="sidebar">
       <b className="logo">
-        <span className="side-label">Микроблог</span>
-        <span className="logo-short">М</span>
+        <span className="side-label">{t('Микроблог')}</span>
+        <span className="logo-short">{t('М')}</span>
       </b>
 
-      <nav className="side-nav">
+      <nav className="side-nav" aria-label={t('Навигация')}>
         {pages.map(p => (
-          <button
-            key={p.id}
-            className={page === p.id ? 'side-link active' : 'side-link'}
-            onClick={() => onChangePage(p.id)}
+          <NavLink
+            key={p.path}
+            to={p.path}
+            className={({ isActive }) => isActive ? 'side-link active' : 'side-link'}
             title={p.title}
+            aria-label={p.unread ? p.title + ' · ' + t('Непрочитанные диалоги') + ' ' + p.unread : p.title}
           >
-            {p.icon}
+            {p.path === '/messages' ? (
+              <span className="side-chat-icon" aria-hidden="true">
+                {p.icon}
+                {p.unread > 0 && <span className="side-chat-badge">{p.unread > 99 ? '99+' : p.unread}</span>}
+              </span>
+            ) : p.icon}
             <span className="side-label">{p.title}</span>
-          </button>
+          </NavLink>
         ))}
-        <NotificationBell onToast={onToast} />
+        <NotificationBell {...notifications} />
       </nav>
 
       <div className="side-bottom">
-        <div className="side-online hint" title="Пользователей в сети">
-          <span className="online-dot-inline" />
-          <span className="side-label">В сети:</span>
-          {onlineCount}
-        </div>
-
         <div className="side-user">
-          <UserAvatar email={email} version={avatarVersion} />
-          <span className="side-label side-email" title={email}>{email}</span>
-          <button className="side-logout" onClick={onLogout} title="Выйти">
+          <UserAvatar username={username} version={avatarVersion} />
+          <span className="side-label side-username" title={username ? '@' + username : undefined}>{username && '@' + username}</span>
+          <button className="side-logout" onClick={onLogout} title={t('Выйти')} aria-label={t('Выйти')}>
             <LogoutIcon />
           </button>
         </div>

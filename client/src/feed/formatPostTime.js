@@ -1,8 +1,18 @@
-const shortDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
-const fullDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeStyle: 'short' });
-const dateWithYear = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+function dateFormats(locale) {
+  return {
+    shortDate: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }),
+    fullDate: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short' }),
+    dateWithYear: new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+  };
+}
 
-export function formatPostTime(value, now) {
+const formats = {
+  ru: { ...dateFormats('ru-RU'), now: 'только что', minutes: 'мин', hours: 'ч', yesterday: 'вчера' },
+  en: { ...dateFormats('en-US'), now: 'just now', minutes: 'min', hours: 'h', yesterday: 'yesterday' }
+};
+
+export function formatPostTime(value, now, language = 'ru') {
+  const format = formats[language] ?? formats.ru;
   const date = new Date(value);
   if (value == null || !Number.isFinite(date.getTime())) return null;
 
@@ -14,11 +24,11 @@ export function formatPostTime(value, now) {
 
   let label;
   if (date >= today) {
-    label = minutes < 1 ? 'только что' : minutes < 60 ? `${minutes} мин` : `${Math.floor(minutes / 60)} ч`;
+    label = minutes < 1 ? format.now : minutes < 60 ? `${minutes} ${format.minutes}` : `${Math.floor(minutes / 60)} ${format.hours}`;
   } else if (date >= yesterday) {
-    label = 'вчера';
+    label = format.yesterday;
   } else {
-    label = (date.getFullYear() === today.getFullYear() ? shortDate : dateWithYear).format(date);
+    label = (date.getFullYear() === today.getFullYear() ? format.shortDate : format.dateWithYear).format(date);
   }
-  return { label, exact: fullDate.format(date), dateTime: date.toISOString() };
+  return { label, exact: format.fullDate.format(date), dateTime: date.toISOString() };
 }

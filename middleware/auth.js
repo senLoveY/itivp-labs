@@ -19,7 +19,7 @@ const verifyToken = (req, res, next) => {
 };
 
 const isAdmin = (req, res, next) => {
-    if (req.user && req.user.role === 'admin') {
+    if (req.account?.role === 'admin') {
         next();
     } else {
         return res.status(403).json({ error: "Access denied. Admin rights required." });
@@ -39,6 +39,7 @@ const isNotBanned = async (req, res, next) => {
             });
         }
 
+        req.account = user;
         next();
     } catch (error) {
         console.error("Ban check error:", error);

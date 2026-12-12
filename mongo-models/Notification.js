@@ -3,8 +3,10 @@ const mongoose = require('mongoose');
 const notificationSchema = new mongoose.Schema({
     to: { type: String, required: true },
     from: { type: String, required: true },
-    type: { type: String, enum: ['like', 'comment', 'reply'], required: true },
+    type: { type: String, enum: ['like', 'comment', 'reply', 'mention'], required: true },
     tweetId: Number,
+    commentId: String,
+    replyId: String,
     text: { type: String, maxlength: 80 },
     read: { type: Boolean, default: false }
 }, { timestamps: true });

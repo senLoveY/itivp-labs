@@ -1,6 +1,7 @@
 import { io } from 'socket.io-client';
 
-export const socket = io(import.meta.env.VITE_API_URL, { autoConnect: false });
+const apiOrigin = new URL(import.meta.env.VITE_API_URL || "/", window.location.origin).origin;
+export const socket = io(apiOrigin, { autoConnect: false });
 
 export function connectSocket() {
   socket.auth = { token: localStorage.getItem('token') };

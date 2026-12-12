@@ -1,19 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
-import { likeTweetAPI, updateTweetAPI, deleteTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
+import { usePreferences } from '../preferences/context';
+import { useEffect, useState } from 'react';
+import { updateTweetAPI, deleteTweetAPI, fetchCommentCountsAPI, getCurrentUser } from '../api';
 import { clearCache } from '../cache';
 import { socket } from '../socket';
 import TweetItem from '../feed/TweetItem';
+import usePostLikes from '../hooks/usePostLikes';
 
 function errorText(err) {
   return err.response?.data?.error || 'сервер недоступен';
 }
 
-function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
+function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick, commentTarget }) {
+  const { t } = usePreferences();
   const user = getCurrentUser();
   const [tweet, setTweet] = useState(initial);
   const [commentsCount, setCommentsCount] = useState(0);
   const [notice, setNotice] = useState('');
-  const liking = useRef(false);
+  const { toggle: toggleLike, isPending: isLikePending } = usePostLikes(
+    (id, reaction) => setTweet(prev => prev.id === id ? { ...prev, ...reaction } : prev),
+    err => setNotice(t('Не удалось поставить лайк:') + ' ' + t(errorText(err)))
+  );
 
   useEffect(() => {
     fetchCommentCountsAPI([tweet.id])
@@ -31,7 +37,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
     }
 
     function onLike({ id, likesCount }) {
-      if (id === tweet.id) setTweet(prev => ({ ...prev, likesCount }));
+      if (id === tweet.id && !isLikePending(id)) setTweet(prev => ({ ...prev, likesCount }));
     }
 
     function onCount({ tweetId, count }) {
@@ -48,31 +54,13 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       socket.off('tweet:like', onLike);
       socket.off('comment:count', onCount);
     };
-  }, [tweet.id, onBack]);
+  }, [tweet.id, onBack, isLikePending]);
 
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 3000);
     return () => clearTimeout(timer);
   }, [notice]);
-
-  async function like() {
-    if (liking.current) return;
-    liking.current = true;
-    const old = tweet;
-    setTweet(prev => ({ ...prev, liked: !prev.liked, likesCount: prev.likesCount + (prev.liked ? -1 : 1) }));
-
-    try {
-      const res = await likeTweetAPI(tweet.id);
-      clearCache();
-      setTweet(prev => ({ ...prev, liked: res.data.liked, likesCount: res.data.likesCount }));
-    } catch (err) {
-      setTweet(old);
-      setNotice('Не удалось поставить лайк: ' + errorText(err));
-    } finally {
-      liking.current = false;
-    }
-  }
 
   async function save(id, content, hashtags, images) {
     const old = tweet;
@@ -84,7 +72,7 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       setTweet(prev => ({ ...res.data, liked: prev.liked }));
     } catch (err) {
       setTweet(old);
-      throw new Error('Не удалось сохранить публикацию: ' + errorText(err), { cause: err });
+      throw new Error(t('Не удалось сохранить публикацию:') + ' ' + t(errorText(err)), { cause: err });
     }
   }
 
@@ -94,15 +82,15 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       clearCache();
       onBack();
     } catch (err) {
-      setNotice('Не удалось удалить твит: ' + errorText(err));
+      setNotice(t('Не удалось удалить твит:') + ' ' + t(errorText(err)));
     }
   }
 
   return (
     <div className="feed">
       <div className="post-head">
-        <button onClick={onBack}>← Назад</button>
-        <b>Пост</b>
+        <button onClick={onBack}>{t('← Назад')}</button>
+        <b>{t('Пост')}</b>
       </div>
 
       {notice && <p className="error message">{notice}</p>}
@@ -110,9 +98,11 @@ function PostPage({ tweet: initial, onBack, onTagClick, onAuthorClick }) {
       <TweetItem
         tweet={tweet}
         full
-        canChange={tweet.author === user?.email || user?.role === 'admin'}
+        commentTarget={commentTarget}
+        canReport={Boolean(user?.id) && tweet.authorId !== user?.id}
+        canChange={tweet.authorId === user?.id || user?.role === 'admin'}
         commentsCount={commentsCount}
-        onLike={like}
+        onLike={() => toggleLike(tweet)}
         onDelete={remove}
         onSave={save}
         onTagClick={onTagClick}

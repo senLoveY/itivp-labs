@@ -7,6 +7,7 @@ const {
 
 const postBucket = process.env.S3_IMAGE_BUCKET || 'post-images';
 const avatarBucket = process.env.S3_AVATAR_BUCKET || 'avatars';
+const chatBucket = process.env.S3_CHAT_IMAGE_BUCKET || 'chat-images';
 const client = process.env.S3_ENDPOINT && new S3Client({
     endpoint: process.env.S3_ENDPOINT,
     region: 'us-east-1',
@@ -18,7 +19,11 @@ const client = process.env.S3_ENDPOINT && new S3Client({
 });
 
 const readyBuckets = new Map();
-const bucketFor = image => image.kind === 'avatar' ? avatarBucket : postBucket;
+function bucketFor(image) {
+    if (image.kind === 'avatar') return avatarBucket;
+    if (image.kind === 'chat') return chatBucket;
+    return postBucket;
+}
 
 async function prepareImage(buffer, { avatar = false } = {}) {
     const input = sharp(buffer, { animated: true, limitInputPixels: 25_000_000, failOn: 'warning' });
@@ -83,11 +88,13 @@ function readImage(image) {
 }
 
 async function removeImage(image) {
-    if (!image || !client) return;
+    if (!image || !client) return false;
     try {
         await client.send(new DeleteObjectCommand({ Bucket: bucketFor(image), Key: image.key }));
+        return true;
     } catch (error) {
-        console.error('Could not remove post image:', error.name);
+        console.error('Could not remove stored image:', error.name);
+        return false;
     }
 }
 

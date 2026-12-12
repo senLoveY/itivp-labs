@@ -1,10 +1,14 @@
 const express = require('express');
+const { publicComments } = require('../utils/publicIdentity');
+const { normalizeUsername, validUsername } = require('../utils/username');
 const mongoose = require('mongoose');
 const Comment = require('../mongo-models/Comment');
-const { Tweet } = require('../models');
+const { Tweet, User } = require('../models');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { getIO } = require('../socket');
 const notify = require('../socket/notify');
+const notifyMentions = require('../socket/notifyMentions');
+const { emitCommentsCount, announceCommentRemoval, deleteReply, announceReplyRemoval } = require('../services/contentRemoval');
 
 const router = express.Router();
 
@@ -12,17 +16,11 @@ const emitToTweet = (tweetId, event, data) => {
     getIO().to(`tweet:${tweetId}`).emit(event, data);
 };
 
-const emitCommentsCount = async (tweetId) => {
-    try {
-        const [row] = await Comment.aggregate([
-            { $match: { tweetId } },
-            { $group: { _id: null, count: { $sum: { $add: [1, { $size: '$replies' }] } } } }
-        ]);
-        getIO().emit('comment:count', { tweetId, count: row ? row.count : 0 });
-    } catch (error) {
-        console.error(error);
-    }
-};
+async function sendComment(res, status, comment) {
+    const [data] = await publicComments([comment]);
+    emitToTweet(comment.tweetId, 'comment:upsert', data);
+    return res.status(status).json(data);
+}
 
 const checkObjectId = (req, res, next, value) => {
     if (!mongoose.isValidObjectId(value)) {
@@ -84,7 +82,7 @@ router.get('/', async (req, res) => {
             Comment.countDocuments(filter)
         ]);
 
-        res.status(200).json({ total, limit, offset, comments });
+        res.status(200).json({ total, limit, offset, comments: await publicComments(comments) });
     } catch (error) {
         handleError(res, error, "Database error while fetching comments");
     }
@@ -194,11 +192,12 @@ router.get('/:id', async (req, res) => {
     try {
         const comment = await Comment.findById(req.params.id);
 
-        if (!comment) {
+        if (!comment || (req.query.tweetId !== undefined && String(comment.tweetId) !== req.query.tweetId)) {
             return res.status(404).json({ error: "Comment not found" });
         }
 
-        res.status(200).json(comment);
+        const [data] = await publicComments([comment]);
+        res.status(200).json(data);
     } catch (error) {
         handleError(res, error, "Database error while fetching comment");
     }
@@ -258,9 +257,10 @@ router.post('/', verifyToken, isNotBanned, async (req, res) => {
         });
 
         await emitCommentsCount(tweetId);
-        emitToTweet(comment.tweetId, 'comment:upsert', comment);
-        await notify({ to: tweet.author, from: req.user.email, type: 'comment', tweetId, text });
-        res.status(201).json(comment);
+        const from = req.user.email;
+        const mentions = await notifyMentions({ authorId: req.user.id, from, tweetId, commentId: String(comment._id), text: comment.text });
+        if (!mentions.has(tweet.author)) await notify({ to: tweet.author, from, type: 'comment', tweetId, commentId: String(comment._id), text: comment.text });
+        await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while creating comment");
     }
@@ -324,10 +324,16 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
             update.$push = { editHistory: { text: comment.text } };
         }
 
-        const updated = await Comment.findByIdAndUpdate(req.params.id, update, { returnDocument: 'after', runValidators: true });
+        const updated = await Comment.findOneAndUpdate(
+            { _id: req.params.id, text: comment.text }, update, { returnDocument: 'after', runValidators: true }
+        );
+        if (!updated) return res.status(409).json({ error: 'Комментарий уже изменился. Обновите страницу.' });
 
-        emitToTweet(updated.tweetId, 'comment:upsert', updated);
-        res.status(200).json(updated);
+        void notifyMentions({
+            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId,
+            commentId: String(updated._id), text: updated.text, previousText: comment.text
+        });
+        await sendComment(res, 200, updated);
     } catch (error) {
         handleError(res, error, "Database error while updating comment");
     }
@@ -368,9 +374,10 @@ router.delete('/:id', verifyToken, isNotBanned, async (req, res) => {
 
         const deleted = await Comment.findByIdAndDelete(req.params.id);
 
-        await emitCommentsCount(deleted.tweetId);
-        emitToTweet(deleted.tweetId, 'comment:delete', { id: deleted._id, tweetId: deleted.tweetId });
-        res.status(200).json({ message: "Comment successfully deleted", deleted });
+        if (!deleted) return res.status(404).json({ error: 'Comment not found' });
+        await announceCommentRemoval(deleted);
+        const [data] = await publicComments([deleted]);
+        res.status(200).json({ message: "Comment successfully deleted", deleted: data });
     } catch (error) {
         handleError(res, error, "Database error while deleting comment");
     }
@@ -419,8 +426,7 @@ router.patch('/:id/like', verifyToken, isNotBanned, async (req, res) => {
             return res.status(404).json({ error: "Comment not found" });
         }
 
-        emitToTweet(comment.tweetId, 'comment:upsert', comment);
-        res.status(200).json(comment);
+        await sendComment(res, 200, comment);
     } catch (error) {
         handleError(res, error, "Database error while liking comment");
     }
@@ -454,7 +460,7 @@ router.patch('/:id/like', verifyToken, isNotBanned, async (req, res) => {
  *                 example: I agree!
  *               replyTo:
  *                 type: string
- *                 description: Optional. Email of the reply author being answered
+ *                 description: Optional. Public username of the reply author being answered
  *                 example: anna@mail.com
  *     responses:
  *       201:
@@ -466,11 +472,20 @@ router.patch('/:id/like', verifyToken, isNotBanned, async (req, res) => {
  */
 router.post('/:id/replies', verifyToken, isNotBanned, async (req, res) => {
     try {
-        const { text, replyTo } = req.body;
+        const { text, replyTo: target } = req.body;
+        let replyTo;
+        if (target !== undefined && target !== '') {
+            const username = normalizeUsername(target);
+            if (!validUsername(username)) return res.status(400).json({ error: 'Неверный ник получателя.' });
+            const recipient = await User.findOne({ where: { username }, attributes: ['email'] });
+            if (!recipient) return res.status(400).json({ error: 'Получатель не найден.' });
+            replyTo = recipient.email;
+        }
 
+        const replyId = new mongoose.Types.ObjectId();
         const comment = await Comment.findByIdAndUpdate(
             req.params.id,
-            { $push: { replies: { author: req.user.email, replyTo, text } } },
+            { $push: { replies: { _id: replyId, author: req.user.email, replyTo, text } } },
             { returnDocument: 'after', runValidators: true }
         );
 
@@ -479,10 +494,13 @@ router.post('/:id/replies', verifyToken, isNotBanned, async (req, res) => {
         }
 
         await emitCommentsCount(comment.tweetId);
-        emitToTweet(comment.tweetId, 'comment:upsert', comment);
-        // отвечают либо на конкретный ответ (replyTo), либо на сам комментарий
-        await notify({ to: replyTo || comment.author, from: req.user.email, type: 'reply', tweetId: comment.tweetId, text });
-        res.status(201).json(comment);
+        const from = req.user.email;
+        const to = replyTo || comment.author;
+        const replyText = comment.replies.id(replyId).text;
+        const notificationTarget = { tweetId: comment.tweetId, commentId: String(comment._id), replyId: String(replyId) };
+        const mentions = await notifyMentions({ authorId: req.user.id, from, ...notificationTarget, text: replyText });
+        if (!mentions.has(to)) await notify({ to, from, type: 'reply', ...notificationTarget, text: replyText });
+        await sendComment(res, 201, comment);
     } catch (error) {
         handleError(res, error, "Database error while adding reply");
     }
@@ -536,8 +554,7 @@ router.patch('/:id/replies/:replyId/like', verifyToken, isNotBanned, async (req,
             return res.status(404).json({ error: "Comment or reply not found" });
         }
 
-        emitToTweet(comment.tweetId, 'comment:upsert', comment);
-        res.status(200).json(comment);
+        await sendComment(res, 200, comment);
     } catch (error) {
         handleError(res, error, "Database error while liking reply");
     }
@@ -604,13 +621,18 @@ router.put('/:id/replies/:replyId', verifyToken, isNotBanned, async (req, res) =
         }
 
         const updated = await Comment.findOneAndUpdate(
-            { _id: req.params.id, 'replies._id': req.params.replyId },
+            { _id: req.params.id, replies: { $elemMatch: { _id: req.params.replyId, text: reply.text } } },
             { $set: { 'replies.$.text': text, 'replies.$.editedAt': new Date() } },
             { returnDocument: 'after', runValidators: true }
         );
 
-        emitToTweet(updated.tweetId, 'comment:upsert', updated);
-        res.status(200).json(updated);
+        if (!updated) return res.status(409).json({ error: 'Ответ уже изменился. Обновите страницу.' });
+
+        void notifyMentions({
+            authorId: req.user.id, from: req.user.email, tweetId: updated.tweetId,
+            commentId: String(updated._id), replyId: req.params.replyId, text, previousText: reply.text
+        });
+        await sendComment(res, 200, updated);
     } catch (error) {
         handleError(res, error, "Database error while updating reply");
     }
@@ -656,15 +678,9 @@ router.delete('/:id/replies/:replyId', verifyToken, isNotBanned, async (req, res
             return res.status(403).json({ error: "Access denied. You can only delete your own replies." });
         }
 
-        const updated = await Comment.findByIdAndUpdate(
-            req.params.id,
-            { $pull: { replies: { _id: req.params.replyId } } },
-            { returnDocument: 'after' }
-        );
-
-        await emitCommentsCount(updated.tweetId);
-        emitToTweet(updated.tweetId, 'comment:upsert', updated);
-        res.status(200).json(updated);
+        const updated = await deleteReply(req.params.id, req.params.replyId);
+        if (!updated) return res.status(404).json({ error: 'Comment or reply not found' });
+        res.json(await announceReplyRemoval(updated));
     } catch (error) {
         handleError(res, error, "Database error while deleting reply");
     }

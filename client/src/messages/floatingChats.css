@@ -1,0 +1,203 @@
+.floating-chats {
+  --float-edge: 22px;
+  --float-left: max(var(--float-edge), env(safe-area-inset-left, 0px));
+  --float-right: max(var(--float-edge), env(safe-area-inset-right, 0px));
+  --float-top: max(var(--float-edge), env(safe-area-inset-top, 0px));
+  --float-bottom: max(var(--float-edge), env(safe-area-inset-bottom, 0px));
+  --chat-launcher-size: 56px;
+  --float-panel-width: calc(100vw - var(--float-left) - var(--float-right));
+  --float-panel-height: calc(100dvh - var(--chat-launcher-size) - var(--float-top) - var(--float-bottom) - 10px);
+  position: fixed;
+  inset-inline-end: var(--float-right);
+  inset-block-end: var(--float-bottom);
+  z-index: 45;
+}
+
+.floating-chat-launcher {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--chat-launcher-size);
+  height: var(--chat-launcher-size);
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--action);
+  color: var(--action-text);
+  box-shadow: 0 6px 19px rgb(0 0 0 / 19%);
+}
+
+.floating-chat-launcher:hover {
+  background: var(--action-hover);
+}
+
+.floating-chat-launcher .icon {
+  width: 23px;
+  height: 23px;
+}
+
+.floating-chat-badge {
+  position: absolute;
+  inset: -4px -3px auto auto;
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  min-height: 21px;
+  padding-inline: 3px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.floating-chat-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: calc(var(--chat-launcher-size) + 10px);
+  display: flex;
+  flex-direction: column;
+  width: min(386px, var(--float-panel-width));
+  height: min(510px, var(--float-panel-height));
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 21%);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px) scale(.99);
+  transform-origin: bottom right;
+  pointer-events: none;
+}
+
+.floating-chats[data-open='true'] .floating-chat-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+}
+
+.floating-chat-header,
+.floating-chat-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.floating-chat-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 10px 8px 14px;
+  border-block-end: 1px solid var(--border);
+  background: var(--raised);
+}
+
+.floating-chat-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.floating-chat-header h2:focus {
+  outline: none;
+}
+
+.floating-chat-actions {
+  margin-inline-start: auto;
+}
+
+.floating-chat-actions a,
+.floating-chat-minimize {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+
+.floating-chat-actions a {
+  padding-inline: 7px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.floating-chat-actions a:hover,
+.floating-chat-minimize:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.floating-chat-minimize {
+  min-width: 36px;
+  padding: 0;
+}
+
+.floating-chat-minimize span {
+  width: 13px;
+  border-block-start: 2px solid currentColor;
+  border-radius: 1px;
+}
+
+.floating-chat-panel :is(.chat-inbox, .chat-thread) {
+  flex: 1;
+  border-inline-end: 0;
+}
+
+.floating-chat-panel button.chat-list-link {
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+
+.floating-chat-panel .chat-back {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  width: 38px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .floating-chat-panel {
+    transition: opacity 140ms ease-out, transform 180ms ease-out, visibility 180ms;
+  }
+}
+
+@media (max-width: 600px) {
+  .floating-chats {
+    --float-edge: 12px;
+    --chat-launcher-size: 50px;
+  }
+
+  .floating-chat-panel {
+    width: var(--float-panel-width);
+    height: min(660px, var(--float-panel-height));
+  }
+
+  .floating-chat-actions a,
+  .floating-chat-minimize {
+    min-height: 44px;
+  }
+
+  .floating-chat-minimize,
+  .floating-chat-panel .chat-back {
+    min-width: 44px;
+  }
+
+}
