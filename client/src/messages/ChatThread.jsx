@@ -76,6 +76,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const [reply, setReply] = useState(null);
   const [highlighted, setHighlighted] = useState(null);
   const [openPanel, setOpenPanel] = useState(null);
+  const [initialPhotoId, setInitialPhotoId] = useState(null);
   const searchTrigger = useRef(null);
   const galleryTrigger = useRef(null);
   const [picker, setPicker] = useState(null);
@@ -104,6 +105,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const requestedMessage = useRef(null);
   const renderedMessages = chat?.messages;
   const lastIncoming = chat?.messages.findLast(message => message.senderId === peerId && !message.deletedAt)?.id ?? 0;
+  const blockLabel = t(chat?.blockedByMe ? 'Разблокировать сообщения' : 'Заблокировать сообщения');
   const sending = outbox.some(message => message.sending);
 
   function focusMessage(viewport, row, id) {
@@ -151,18 +153,18 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     } else if (shouldFollow.current) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [active, renderedMessages, outbox, attachment, unreadStart, openingVersion]);
+  }, [active, renderedMessages, outbox, draft, reply, attachment, attachmentError, unreadStart, openingVersion]);
 
   const markLatest = useEffectEvent(id => {
     const viewport = area.current;
-    if (!active || chat?.newerAvailable || !viewport || !isAtBottom(viewport)) return;
+    if (!active || openPanel === 'gallery' || chat?.newerAvailable || !viewport || !isAtBottom(viewport)) return;
     const rect = viewport.getBoundingClientRect();
     if (rect.height > 0 && rect.top < window.innerHeight && rect.bottom > 0) void markRead(id);
   });
 
   useEffect(() => {
     if (active && visible && nearBottom && lastIncoming > (chat?.ownReadId ?? 0)) markLatest(lastIncoming);
-  }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId, chat?.newerAvailable]);
+  }, [active, visible, nearBottom, lastIncoming, chat?.ownReadId, chat?.newerAvailable, openPanel]);
 
   useLayoutEffect(() => {
     if (picker === null || picker === 'draft' || !active) return;
@@ -252,8 +254,9 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     return false;
   }
 
-  function togglePanel(panel) {
-    setOpenPanel(current => current === panel ? null : panel);
+  function openGallery(id = null) {
+    setInitialPhotoId(id);
+    setOpenPanel('gallery');
   }
 
   function closePanel() {
@@ -404,13 +407,25 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
             <Link className="chat-peer-link" to={'/users/' + encodeURIComponent(chat.peer.username)}>@{chat.peer.username}</Link>
             <button ref={searchTrigger} type="button" className="chat-reaction-action chat-search-trigger"
               aria-expanded={openPanel === 'search' && active} aria-label={t('Поиск в переписке')} title={t('Поиск в переписке')}
-              onClick={() => togglePanel('search')}><SearchIcon /></button>
-            <button ref={galleryTrigger} type="button" className="chat-gallery-trigger"
-              aria-expanded={openPanel === 'gallery' && active} onClick={() => togglePanel('gallery')}>
-              {t('Фото')}
+              onClick={() => setOpenPanel(openPanel === 'search' ? null : 'search')}><SearchIcon /></button>
+            <button ref={galleryTrigger} type="button" className="chat-reaction-action chat-gallery-trigger"
+              aria-haspopup="dialog" aria-label={t('Фото в переписке')} title={t('Фото в переписке')}
+              aria-expanded={openPanel === 'gallery' && active} onClick={() => openGallery()}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4" />
+                <circle cx="9" cy="9" r="1.6" />
+                <path d="m4 18 5-5 3 3 4-5 5 6" />
+              </svg>
             </button>
-            <button type="button" className="chat-block-button" disabled={changingBlock} onClick={toggleBlock}>
-              {t(chat.blockedByMe ? 'Разблокировать сообщения' : 'Заблокировать сообщения')}
+            <button type="button" className="chat-block-button" disabled={changingBlock} onClick={toggleBlock}
+              aria-label={blockLabel} title={blockLabel}>
+              <span>{blockLabel}</span>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                {chat.blockedByMe ? <path d="M4 12l5 5L20 6" /> : (
+                  <><circle cx="12" cy="12" r="9" /><path d="m6 6 12 12" /></>
+                )}
+              </svg>
             </button>
           </>
         )}
@@ -420,7 +435,8 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
           onClose={closePanel} onSelect={jumpToMessage} busy={loadingWindow} />
       )}
       {chat && openPanel === 'gallery' && active && (
-        <ChatGallery peerId={peerId} onClose={closePanel} onSelect={jumpToMessage} busy={loadingWindow} />
+        <ChatGallery peerId={peerId} username={chat.peer.username} initialPhotoId={initialPhotoId}
+          onClose={closePanel} onSelect={jumpToMessage} busy={loadingWindow} />
       )}
       {error && (
         <p className="error chat-notice" role="alert">
@@ -452,7 +468,8 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                         {message.reply && <ChatQuote reply={message.reply} userId={userId} username={chat.peer.username}
                           onClick={() => jumpToMessage(message.reply.id)} />}
                         {(message.image || message.preview) && (
-                          <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview} />
+                          <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview}
+                            onOpen={message.id ? () => openGallery(message.id) : undefined} />
                         )}
                         {message.deletedAt ? <p className="chat-tombstone">{t('Сообщение удалено')}</p> : message.text && <p>{message.text}</p>}
                         <div className="chat-message-meta">
@@ -536,26 +553,30 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                 </div>
               )}
               <div className="chat-composer-row">
-                <div className="chat-composer-tools">
-                  <input ref={photoInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectPhoto} />
-                  <button type="button" className="chat-tool" aria-label={t('Прикрепить фото')} title={t('Прикрепить фото')}
-                    onClick={() => photoInput.current.click()}><ChatToolIcon photo /></button>
-                  <button type="button" className="chat-tool" aria-label={t('Выбрать эмодзи')} title={t('Выбрать эмодзи')}
-                    aria-expanded={picker === 'draft'} onClick={event => togglePicker('draft', event)}><ChatToolIcon /></button>
-                </div>
-                <textarea ref={textInput} rows={2} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
-                  aria-label={t('Сообщение')} placeholder={t('Написать сообщение…')}
+                <input ref={photoInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectPhoto} />
+                <button type="button" className="chat-tool" aria-label={t('Прикрепить фото')} title={t('Прикрепить фото')}
+                  onClick={() => photoInput.current.click()}><ChatToolIcon photo /></button>
+                <textarea ref={textInput} rows={1} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
+                  aria-label={t('Сообщение')} placeholder={t('Сообщение…')}
                   onKeyDown={event => {
                     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       event.currentTarget.form.requestSubmit();
                     }
                   }} />
-                <button type="submit" className="btn-main" disabled={sending || loadingWindow || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
+                <button type="button" className="chat-tool" aria-label={t('Выбрать эмодзи')} title={t('Выбрать эмодзи')}
+                  aria-expanded={picker === 'draft'} onClick={event => togglePicker('draft', event)}><ChatToolIcon /></button>
+                <button type="submit" className="chat-send" aria-label={t('Отправить')} title={t('Отправить')}
+                  aria-keyshortcuts="Control+Enter Meta+Enter" disabled={sending || loadingWindow || (!draft.trim() && !attachment)}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 19V5m-6 6 6-6 6 6" />
+                  </svg>
+                </button>
+                {picker === 'draft' && (
+                  <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
+                )}
               </div>
-              {picker === 'draft' && (
-                <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
-              )}
             </form>
           ) : <p className="hint chat-composer-notice">{t('Сейчас этому пользователю нельзя написать.')}</p>}
           {actionMessage && (
@@ -564,12 +585,12 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
               {actionMessage.senderId === userId && chat.canSend && !actionMessage.deletedAt && (
                 <button type="button" onClick={() => openAction(actionMessage, null)}>{t('Изменить')}</button>
               )}
-              <button type="button" disabled={busyAction} onClick={async () => {
+              <button className="btn-danger" type="button" disabled={busyAction} onClick={async () => {
                 setPicker(null);
                 if (await changeMessage(actionMessage.id, { scope: 'me' }) && reply?.id === actionMessage.id) setReply(null);
               }}>{t('Удалить у себя')}</button>
               {actionMessage.senderId === userId && !actionMessage.deletedAt && (
-                <button type="button" onClick={() => openAction(actionMessage, 'everyone')}>{t('Удалить у всех')}</button>
+                <button className="btn-danger" type="button" onClick={() => openAction(actionMessage, 'everyone')}>{t('Удалить у всех')}</button>
               )}
             </section>
           )}
@@ -591,7 +612,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                   value={editText} onChange={event => setEditText(event.target.value)} />}
             <div className="chat-action-dialog-buttons">
               <button className="btn-outline" type="button" disabled={busyAction} onClick={() => setAction(null)}>{t('Отмена')}</button>
-              <button className="btn-main" type="submit"
+              <button className={action.scope ? 'chat-confirm-delete' : 'btn-main'} type="submit"
                 disabled={busyAction || (!action.scope && !editText.trim() && !action.message.image)}>
                 {t(action.scope ? 'Удалить' : 'Сохранить')}
               </button>
