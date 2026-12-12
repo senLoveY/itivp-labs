@@ -3,15 +3,26 @@ import { fetchChatImageAPI } from '../api';
 import CloseIcon from '../components/CloseIcon';
 import { usePreferences } from '../preferences/context';
 
-export default function ChatPhoto({ peerId, messageId, image, preview }) {
+export default function ChatPhoto({ peerId, messageId, image, preview, lazy = false }) {
   const { t } = usePreferences();
   const full = useRef(null);
+  const anchor = useRef(null);
+  const [visible, setVisible] = useState(!lazy);
   const [url, setUrl] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (!messageId) return;
+    if (!lazy || visible) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true);
+    });
+    observer.observe(anchor.current);
+    return () => observer.disconnect();
+  }, [lazy, visible]);
+
+  useEffect(() => {
+    if (!messageId || !visible) return;
     const controller = new AbortController();
     let objectURL;
     fetchChatImageAPI(peerId, messageId, controller.signal)
@@ -25,7 +36,7 @@ export default function ChatPhoto({ peerId, messageId, image, preview }) {
       controller.abort();
       if (objectURL) URL.revokeObjectURL(objectURL);
     };
-  }, [peerId, messageId, attempt]);
+  }, [peerId, messageId, attempt, visible]);
 
   const src = preview || url;
   const ratio = image ? image.width + ' / ' + image.height : undefined;
@@ -36,7 +47,7 @@ export default function ChatPhoto({ peerId, messageId, image, preview }) {
       setAttempt(value => value + 1);
     }}>{t('Загрузить фото ещё раз')}</button>
   );
-  if (!src) return <span className="chat-photo-placeholder" style={{ aspectRatio: ratio }} aria-label={t('Загрузка фото…')} />;
+  if (!src) return <span ref={anchor} className="chat-photo-placeholder" style={{ aspectRatio: ratio }} aria-label={t('Загрузка фото…')} />;
 
   return (
     <>

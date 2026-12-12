@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import CloseIcon from '../components/CloseIcon';
 import { SearchIcon } from '../components/Icons';
 import ChatSearch from './ChatSearch';
+import ChatGallery from './ChatGallery';
 import useObjectURLs from '../hooks/useObjectURLs';
 import ChatPhoto from './ChatPhoto';
 import { CHAT_EMOJIS, REACTIONS } from './chatEmojis';
@@ -74,8 +75,9 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const [attachmentError, setAttachmentError] = useState('');
   const [reply, setReply] = useState(null);
   const [highlighted, setHighlighted] = useState(null);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState(null);
   const searchTrigger = useRef(null);
+  const galleryTrigger = useRef(null);
   const [picker, setPicker] = useState(null);
   const [action, setAction] = useState(null);
   const [editText, setEditText] = useState('');
@@ -250,9 +252,14 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     return false;
   }
 
-  function closeSearch() {
-    setSearchOpen(false);
-    searchTrigger.current?.focus({ preventScroll: true });
+  function togglePanel(panel) {
+    setOpenPanel(current => current === panel ? null : panel);
+  }
+
+  function closePanel() {
+    setOpenPanel(null);
+    const trigger = openPanel === 'gallery' ? galleryTrigger : searchTrigger;
+    trigger.current?.focus({ preventScroll: true });
   }
 
   function selectReply(message) {
@@ -396,17 +403,24 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
             <UserAvatar username={chat.peer.username} hasAvatar={chat.peer.hasAvatar} as="span" aria-hidden="true" />
             <Link className="chat-peer-link" to={'/users/' + encodeURIComponent(chat.peer.username)}>@{chat.peer.username}</Link>
             <button ref={searchTrigger} type="button" className="chat-reaction-action chat-search-trigger"
-              aria-expanded={searchOpen && active} aria-label={t('Поиск в переписке')} title={t('Поиск в переписке')}
-              onClick={() => setSearchOpen(value => !value)}><SearchIcon /></button>
+              aria-expanded={openPanel === 'search' && active} aria-label={t('Поиск в переписке')} title={t('Поиск в переписке')}
+              onClick={() => togglePanel('search')}><SearchIcon /></button>
+            <button ref={galleryTrigger} type="button" className="chat-gallery-trigger"
+              aria-expanded={openPanel === 'gallery' && active} onClick={() => togglePanel('gallery')}>
+              {t('Фото')}
+            </button>
             <button type="button" className="chat-block-button" disabled={changingBlock} onClick={toggleBlock}>
               {t(chat.blockedByMe ? 'Разблокировать сообщения' : 'Заблокировать сообщения')}
             </button>
           </>
         )}
       </header>
-      {chat && searchOpen && active && (
+      {chat && openPanel === 'search' && active && (
         <ChatSearch peerId={peerId} userId={userId} username={chat.peer.username}
-          onClose={closeSearch} onSelect={jumpToMessage} busy={loadingWindow} />
+          onClose={closePanel} onSelect={jumpToMessage} busy={loadingWindow} />
+      )}
+      {chat && openPanel === 'gallery' && active && (
+        <ChatGallery peerId={peerId} onClose={closePanel} onSelect={jumpToMessage} busy={loadingWindow} />
       )}
       {error && (
         <p className="error chat-notice" role="alert">

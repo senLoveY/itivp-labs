@@ -127,6 +127,8 @@ export const sendMessageAPI = (peerId, data, image) => {
   form.append('image', image);
   return api.post('/messages/with/' + peerId, form);
 };
+export const fetchChatGalleryAPI = (peerId, before, signal) =>
+  api.get('/messages/with/' + peerId + '/images', { params: { before }, signal });
 export const fetchChatImageAPI = (peerId, messageId, signal) =>
   api.get('/messages/with/' + peerId + '/images/' + messageId, { responseType: 'blob', signal });
 export const reactToMessageAPI = (peerId, messageId, emoji) =>

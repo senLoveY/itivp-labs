@@ -438,6 +438,34 @@ router.delete('/with/:peerId/messages/:messageId', async (req, res) => {
     res.sendStatus(result.status);
 });
 
+router.get('/with/:peerId/images', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const before = req.query.before === undefined ? null : readId(req.query.before);
+    if (!peerId || peerId === userId || (req.query.before !== undefined && before === null)) {
+        return res.sendStatus(400);
+    }
+
+    const chat = await DirectChat.findOne({ where: pair(userId, peerId), attributes: ['id'] });
+    if (!chat) return res.json({ photos: [], nextBefore: null });
+
+    const pageSize = 12;
+    const where = visibleMessages(userId, { chatId: chat.id, deletedAt: null });
+    where[Op.and] = [where[Op.and], sequelize.where(sequelize.fn('jsonb_typeof', sequelize.col('image')), 'object')];
+    if (before !== null) where.id = { [Op.lt]: before };
+
+    const results = await DirectMessage.findAll({
+        where,
+        attributes: ['id', 'createdAt', 'image'],
+        order: [['id', 'DESC']],
+        limit: pageSize + 1
+    });
+    const photos = results.slice(0, pageSize).map(({ id, createdAt, image }) => ({
+        id, createdAt, image: { width: image.width, height: image.height }
+    }));
+    res.json({ photos, nextBefore: results.length > pageSize ? photos.at(-1).id : null });
+});
+
 router.get('/with/:peerId/images/:messageId', async (req, res) => {
     const userId = req.user.id;
     const peerId = readId(req.params.peerId);
