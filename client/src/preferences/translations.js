@@ -85,7 +85,7 @@ export const english = {
   'К списку диалогов': 'Back to conversations',
   'Здесь появятся сообщения.': 'Messages will appear here.',
   'Загрузить предыдущие сообщения': 'Load older messages',
-  'Написать сообщение…': 'Write a message…',
+  'Сообщение…': 'Message…',
   'Вы:': 'You:',
   'Написать': 'Message',
   'Собеседник недоступен.': 'This person is unavailable.',

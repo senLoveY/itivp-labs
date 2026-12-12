@@ -153,7 +153,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     } else if (shouldFollow.current) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [active, renderedMessages, outbox, attachment, unreadStart, openingVersion]);
+  }, [active, renderedMessages, outbox, draft, reply, attachment, attachmentError, unreadStart, openingVersion]);
 
   const markLatest = useEffectEvent(id => {
     const viewport = area.current;
@@ -553,26 +553,30 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                 </div>
               )}
               <div className="chat-composer-row">
-                <div className="chat-composer-tools">
-                  <input ref={photoInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectPhoto} />
-                  <button type="button" className="chat-tool" aria-label={t('Прикрепить фото')} title={t('Прикрепить фото')}
-                    onClick={() => photoInput.current.click()}><ChatToolIcon photo /></button>
-                  <button type="button" className="chat-tool" aria-label={t('Выбрать эмодзи')} title={t('Выбрать эмодзи')}
-                    aria-expanded={picker === 'draft'} onClick={event => togglePicker('draft', event)}><ChatToolIcon /></button>
-                </div>
-                <textarea ref={textInput} rows={2} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
-                  aria-label={t('Сообщение')} placeholder={t('Написать сообщение…')}
+                <input ref={photoInput} type="file" hidden accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={selectPhoto} />
+                <button type="button" className="chat-tool" aria-label={t('Прикрепить фото')} title={t('Прикрепить фото')}
+                  onClick={() => photoInput.current.click()}><ChatToolIcon photo /></button>
+                <textarea ref={textInput} rows={1} maxLength={2000} value={draft} onChange={event => changeDraft(peerId, event.target.value)}
+                  aria-label={t('Сообщение')} placeholder={t('Сообщение…')}
                   onKeyDown={event => {
                     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
                       event.preventDefault();
                       event.currentTarget.form.requestSubmit();
                     }
                   }} />
-                <button type="submit" className="btn-main" disabled={sending || loadingWindow || (!draft.trim() && !attachment)}>{t('Отправить')}</button>
+                <button type="button" className="chat-tool" aria-label={t('Выбрать эмодзи')} title={t('Выбрать эмодзи')}
+                  aria-expanded={picker === 'draft'} onClick={event => togglePicker('draft', event)}><ChatToolIcon /></button>
+                <button type="submit" className="chat-send" aria-label={t('Отправить')} title={t('Отправить')}
+                  aria-keyshortcuts="Control+Enter Meta+Enter" disabled={sending || loadingWindow || (!draft.trim() && !attachment)}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 19V5m-6 6 6-6 6 6" />
+                  </svg>
+                </button>
+                {picker === 'draft' && (
+                  <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
+                )}
               </div>
-              {picker === 'draft' && (
-                <ChatEmojiPicker panelRef={pickerPanel} options={CHAT_EMOJIS} label={t('Выбрать эмодзи')} onSelect={chooseEmoji} />
-              )}
             </form>
           ) : <p className="hint chat-composer-notice">{t('Сейчас этому пользователю нельзя написать.')}</p>}
           {actionMessage && (
