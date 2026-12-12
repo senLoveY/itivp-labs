@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import CloseIcon from '../components/CloseIcon';
-import { CheckIcon } from '../components/Icons';
 import { usePreferences } from '../preferences/context';
 import './postAssistant.css';
 
 const actions = {
   shorten: { label: 'Сократить', path: 'M4 5h16M4 12h10M4 19h6' },
+  proofread: { label: 'Исправить ошибки', path: 'm3 13 5-10 5 10M5 10h6m0 7 3 3 7-8' },
+  rewrite: { label: 'Улучшить формулировку', title: 'Улучшить текст', path: 'm4 15 11-11a3 3 0 0 1 4 4L8 19l-5 1 1-5Zm9-9 4 4M13 20h8' },
   tags: { label: 'Предложить теги', path: 'M10 3 6 21M18 3l-4 18M4 9h17M3 15h17' }
 };
 
@@ -18,7 +19,7 @@ function Icon({ path }) {
   );
 }
 
-export default function PostAssistant({ assistant, existingTags, onApply, onClose }) {
+export default function PostAssistant({ assistant, existingTags, onApply, onClose, limit }) {
   const { t } = usePreferences();
   const { view, ask, menu } = assistant;
   const { text, action, pending, suggestion, error } = view;
@@ -28,6 +29,8 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
   const [selected, setSelected] = useState([]);
   const tags = suggestion?.tags?.filter(tag => !existingTags.includes(tag));
   const result = suggestion?.text;
+  const title = actions[action]?.title || actions[action]?.label || 'Помощник DeepSeek';
+  const unchanged = result === text.trim();
   const stage = pending ? 'pending' : error ? 'error' : action || 'menu';
 
   useEffect(() => {
@@ -43,6 +46,12 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
     setSelected(items => items.includes(tag) ? items.filter(item => item !== tag) : [...items, tag]);
   }
 
+  function regenerate() {
+    setOriginal(false);
+    setSelected([]);
+    ask(action, true);
+  }
+
   function back() {
     setOriginal(false);
     setSelected([]);
@@ -56,7 +65,7 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
           aria-label={t('К действиям')} title={t('К действиям')}>
           <Icon path="M20 12H4m7-7-7 7 7 7" />
         </button>}
-        <h2 id={titleId}>{t(action ? actions[action].label : 'Помощник DeepSeek')}</h2>
+        <h2 id={titleId}>{t(title)}</h2>
         <button type="button" className="attachment-button" onClick={onClose}
           aria-label={t('Закрыть подсказку')}><CloseIcon /></button>
       </header>
@@ -82,13 +91,16 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
               {t('Вариант ИИ')} · {result.length}
             </button>
           </div>
+          {unchanged && <p className="hint">{t('Текст остался без изменений.')}</p>}
+          {result.length > limit && !original && <p className="hint">{t('Перед публикацией сократите черновик до 280 символов.')}</p>}
           <p key={String(original)} className="assistant-copy" dir="auto">{original ? text : result}</p>
         </>}
         {tags && <div className="assistant-tags">
           {!tags.length && <p className="hint">{t('Все предложенные теги уже добавлены.')}</p>}
           {tags.map(tag => (
             <button key={tag} type="button" aria-pressed={selected.includes(tag)} onClick={() => toggle(tag)}>
-              <CheckIcon aria-hidden="true" /><span>{tag}</span>
+              <Icon path={selected.includes(tag) ? 'm5 12 4 4 10-10' : 'M5 12h14M12 5v14'} />
+              <span>{tag}</span>
             </button>
           ))}
         </div>}
@@ -96,10 +108,13 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
 
       <footer className="assistant-footer">
         {!action && <small className="hint">{t('Текст черновика отправится в DeepSeek.')}</small>}
-        {error && <button type="button" className="btn-main btn-pill" onClick={() => ask(action)}>
+        {error && <button type="button" className="btn-main btn-pill" onClick={() => ask(action, view.regenerate)}>
           {t('Повторить')}
         </button>}
-        {suggestion && <button type="button" className="btn-main btn-pill"
+        {suggestion && <button type="button" className="assistant-regenerate" onClick={regenerate}>
+          <Icon path="M3 11a9 9 0 1 1 2 7M3 4v7h7" />{t(tags ? 'Ещё варианты' : 'Другой вариант')}
+        </button>}
+        {suggestion && !unchanged && <button type="button" className="btn-main btn-pill"
           disabled={tags ? !selected.length : original}
           onClick={() => onApply(result ? { text: result } : { tags: selected })}>
           {tags ? t('Добавить') + ' (' + selected.length + ')' : t('Применить')}

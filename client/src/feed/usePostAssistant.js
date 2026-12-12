@@ -26,9 +26,9 @@ export default function usePostAssistant(text, open) {
     setView({ text });
   }
 
-  async function ask(action) {
+  async function ask(action, regenerate = false) {
     if (request.current || !text.trim()) return;
-    if (cache.current.has(action)) {
+    if (!regenerate && cache.current.has(action)) {
       setView({ text, action, suggestion: cache.current.get(action) });
       return;
     }
@@ -43,7 +43,7 @@ export default function usePostAssistant(text, open) {
       setView({ text, action, suggestion: data });
     } catch (error) {
       if (controller.signal.aborted) return;
-      setView({ text, action, error: error.response?.data?.error || 'Не удалось получить подсказку.' });
+      setView({ text, action, regenerate, error: error.response?.data?.error || 'Не удалось получить подсказку.' });
     } finally {
       if (request.current === controller) request.current = null;
     }

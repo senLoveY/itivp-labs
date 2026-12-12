@@ -32,6 +32,15 @@
   justify-content: flex-end;
 }
 
+.post-assistant .assistant-regenerate {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-right: auto;
+  padding-inline: 6px;
+}
+
 .assistant-footer small {
   margin-right: auto;
 }
@@ -124,11 +133,10 @@
   background: var(--panel-muted);
 }
 
-.assistant-tags .icon {
+.assistant-tags svg {
   width: 16px;
   height: 16px;
   flex: none;
-  visibility: hidden;
 }
 
 .assistant-tags button:hover {
@@ -138,10 +146,6 @@
 .assistant-tags button[aria-pressed='true'] {
   background: var(--action);
   color: var(--action-text);
-}
-
-.assistant-tags button[aria-pressed='true'] .icon {
-  visibility: visible;
 }
 
 .assistant-undo {
@@ -157,14 +161,16 @@
     gap: 4px;
   }
 
+  .assistant-footer button { font-size: 13px; }
+  .assistant-footer .btn-pill { padding-inline: 12px; }
   .assistant-header h2 { font-size: 15px; }
   .assistant-compare button { font-size: 12px; }
   .assistant-undo { font-size: 12px; }
 }
 
 @media (max-width: 360px) {
-  .assistant-content { padding-inline: 10px; }
-  .assistant-copy { font-size: 14px; line-height: 1.4; }
+  .assistant-content { padding-inline: 10px; padding-bottom: 6px; }
+  .assistant-copy { margin-top: 10px; font-size: 14px; line-height: 1.4; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

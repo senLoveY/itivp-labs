@@ -250,7 +250,7 @@ function TweetForm({ username, sending, onAdd }) {
                 maxLength={DRAFT_LIMIT}
               />
               {overLimit && <span id={limitHintId} className="visually-hidden">
-                {t('Перед публикацией сократите черновик до 280 символов.')}
+                {t('Перед публикацией сократите черновик до 280 символов.')} {t('Текст черновика отправится в DeepSeek.')}
               </span>}
               <TagInput tags={tags} draft={tagDraft}
                 onChange={tags => update({ tags })} onDraftChange={tagDraft => update({ tagDraft })} />
@@ -297,11 +297,19 @@ function TweetForm({ username, sending, onAdd }) {
               title={overLimit ? t('Перед публикацией сократите черновик до 280 символов.') : undefined}>
               {text.length}/{POST_LIMIT}
             </span>
-            <button type="submit" className="btn-main btn-pill" disabled={!canPublish}>
-              {t('Опубликовать')}
-            </button>
+            {overLimit ? (
+              <button type="button" className="btn-main btn-pill" disabled={!text.trim()}
+                title={t('Сократить до 280 символов в DeepSeek')}
+                aria-describedby={limitHintId} onClick={() => assistant.ask('shorten')}>
+                {t('Сократить с ИИ')}
+              </button>
+            ) : (
+              <button type="submit" className="btn-main btn-pill" disabled={!canPublish}>
+                {t('Опубликовать')}
+              </button>
+            )}
           </div>
-          {assisting && <PostAssistant assistant={assistant} existingTags={collectTags(tags, tagDraft)}
+          {assisting && <PostAssistant assistant={assistant} limit={POST_LIMIT} existingTags={collectTags(tags, tagDraft)}
             onClose={() => closeAssistant()} onApply={applySuggestion} />}
         </form>
       </dialog>
