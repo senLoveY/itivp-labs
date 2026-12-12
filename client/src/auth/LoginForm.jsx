@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { loginAPI, registerAPI } from '../api';
 import { clearCache } from '../cache';
 
+const REGISTRATION_PASSWORD_LIMIT = 72;
+
 function LoginForm({ onLogin }) {
   const { t } = usePreferences();
   const [email, setEmail] = useState('');
@@ -13,8 +15,14 @@ function LoginForm({ onLogin }) {
   const [loading, setLoading] = useState(false);
   const [isRegister, setIsRegister] = useState(false);
 
+  const emailLimit = isRegister ? 254 : 255;
+  // Older accounts could use passwords longer than the current registration limit.
+  const passwordLimit = isRegister ? REGISTRATION_PASSWORD_LIMIT : 1024;
+  const canSubmit = email && email.length <= emailLimit && password && password.length <= passwordLimit;
+
   async function handleSubmit(e) {
     e.preventDefault();
+    if (!canSubmit || loading) return;
     setError('');
     setLoading(true);
 
@@ -41,7 +49,7 @@ function LoginForm({ onLogin }) {
         <div className="login-field">
           <label htmlFor="login-email">Email</label>
           <input type="email" id="login-email" name="email" autoComplete="email" required
-            value={email} onChange={e => setEmail(e.target.value)} />
+            maxLength={emailLimit} value={email} onChange={e => setEmail(e.target.value)} />
         </div>
         {isRegister && (
           <div className="login-field">
@@ -61,6 +69,7 @@ function LoginForm({ onLogin }) {
               name="password"
               required
               autoComplete={isRegister ? 'new-password' : 'current-password'}
+              maxLength={passwordLimit}
               value={password}
               onChange={e => setPassword(e.target.value)}
             />
@@ -84,7 +93,7 @@ function LoginForm({ onLogin }) {
             </button>
           </div>
         </div>
-        <button type="submit" className="btn-main" disabled={loading || !email || !password}>
+        <button type="submit" className="btn-main" disabled={loading || !canSubmit}>
           {loading ? t('Подождите...') : isRegister ? t('Зарегистрироваться') : t('Войти')}
         </button>
       </form>
@@ -97,6 +106,7 @@ function LoginForm({ onLogin }) {
           href="#"
           onClick={e => {
             e.preventDefault();
+            if (!isRegister && password.length > REGISTRATION_PASSWORD_LIMIT) setPassword('');
             setIsRegister(!isRegister);
             setShowPassword(false);
             setError('');

@@ -16,6 +16,8 @@ const normalizeHashtags = require('../utils/hashtags');
 const { normalizeUsername, validUsername } = require('../utils/username');
 
 const router = express.Router();
+const POST_LIMIT = 280;
+const POST_LENGTH_ERROR = 'Публикация должна содержать не больше 280 символов.';
 const upload = multer({ limits: { fileSize: 10 * 1024 * 1024, files: 4, fields: 2, parts: 7 } }).array('image', 4);
 
 function parsePostUpload(req, res, next) {
@@ -181,6 +183,7 @@ router.get('/:id/image', async (req, res, next) => {
  *             properties:
  *               content:
  *                 type: string
+ *                 maxLength: 280
  *                 example: Hello from Swagger!
  *               hashtags:
  *                 type: array
@@ -194,6 +197,7 @@ router.get('/:id/image', async (req, res, next) => {
  *             properties:
  *               content:
  *                 type: string
+ *                 maxLength: 280
  *               hashtags:
  *                 type: string
  *                 example: '["#swagger", "#api"]'
@@ -488,6 +492,8 @@ router.post('/', verifyToken, isNotBanned, parsePostUpload, async (req, res) => 
             return res.status(400).json({ error: "The 'content' field is mandatory." });
         }
 
+        if (content.length > POST_LIMIT) return res.status(400).json({ error: POST_LENGTH_ERROR });
+
         for (const file of req.files ?? []) {
             let prepared;
             try {
@@ -540,6 +546,10 @@ router.put('/:id', verifyToken, isNotBanned, async (req, res) => {
             if (!tweet) return { status: 404, error: 'Tweet not found' };
             if (tweet.author !== req.user.email && req.user.role !== 'admin') {
                 return { status: 403, error: 'Access denied. You can only update your own tweets.' };
+            }
+
+            if (content !== tweet.content && content.length > POST_LIMIT) {
+                return { status: 400, error: POST_LENGTH_ERROR };
             }
 
             const changes = { content };

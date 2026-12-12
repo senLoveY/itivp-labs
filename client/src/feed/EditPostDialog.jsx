@@ -9,6 +9,8 @@ import { moveItem } from './moveItem';
 import TagInput from './TagInput';
 import { collectTags } from './tags';
 
+const POST_LIMIT = 280;
+
 export default function EditPostDialog({ tweet, images, onSave, onClose }) {
   const { t } = usePreferences();
   const dialog = useRef(null);
@@ -39,11 +41,13 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
     };
   }, []);
 
-  const content = text.trim();
+  const textChanged = text.trim() !== original.content.trim();
+  const content = textChanged ? text.trim() : original.content;
+  const overLimit = textChanged && text.length > POST_LIMIT;
   const hashtags = collectTags(tags, draft);
   const photosChanged = photos.length !== original.images.length ||
     photos.some((image, index) => image.key !== original.images[index]?.key);
-  const changed = photosChanged || content !== original.content.trim() ||
+  const changed = photosChanged || textChanged ||
     hashtags.length !== original.tags.length ||
     hashtags.some((tag, index) => tag !== original.tags[index]);
 
@@ -53,7 +57,7 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
 
   async function save(e) {
     e.preventDefault();
-    if (!content || !changed || request.current) return;
+    if (!content.trim() || overLimit || !changed || request.current) return;
     request.current = true;
     setSaving(true);
     setError('');
@@ -86,7 +90,7 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
               <b>{displayUsername(tweet.author, t)}</b>
             </div>
             <textarea ref={textField} aria-label={t('Текст публикации')} placeholder={t('Что нового?')}
-              rows={4} maxLength={280} value={text} onChange={e => setText(e.target.value)}
+              rows={4} maxLength={POST_LIMIT} value={text} onChange={e => setText(e.target.value)}
               onKeyDown={e => {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) save(e);
               }} />
@@ -100,9 +104,9 @@ export default function EditPostDialog({ tweet, images, onSave, onClose }) {
         </div>
 
         <div className="modal-foot edit-post-footer">
-          <span className={text.length === 280 ? 'modal-count at-limit' : 'modal-count'}>{text.length}/280</span>
+          <span className={text.length >= POST_LIMIT ? 'modal-count at-limit' : 'modal-count'}>{text.length}/{POST_LIMIT}</span>
           <button type="button" onClick={dismiss} disabled={saving}>{t('Отмена')}</button>
-          <button type="submit" className="btn-main btn-pill" disabled={saving || !content || !changed}>
+          <button type="submit" className="btn-main btn-pill" disabled={saving || !content.trim() || overLimit || !changed}>
             {saving ? t('Сохраняем…') : t('Сохранить')}
           </button>
         </div>

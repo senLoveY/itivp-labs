@@ -1,4 +1,6 @@
 export const english = {
+  'Слишком длинный email или пароль.': 'Email or password is too long.',
+  'Публикация должна содержать не больше 280 символов.': 'A post can contain up to 280 characters.',
   "Неудачные входы за 24 часа": "Failed sign-ins in 24 hours",
   "Администраторы": "Administrators",
   "Заблокированные аккаунты": "Blocked accounts",
