@@ -13,9 +13,9 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
   const panelId = useId();
   const titleId = useId();
   const [previewCount, setPreviewCount] = useState(1);
-  const [expanded, setExpanded] = useState(false);
+  const [form, setForm] = useState(null);
   const extraCount = tags.length - previewCount;
-  const form = expanded ? field.current?.form : null;
+  const expanded = Boolean(form);
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
@@ -38,7 +38,7 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
       } else if (panel.current?.contains(event.target) || trigger.current?.contains(event.target)) {
         return;
       }
-      setExpanded(false);
+      setForm(null);
     }
 
     document.addEventListener('keydown', dismiss, true);
@@ -57,7 +57,7 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
   function removeTag(tag, event) {
     onChange(tags.filter(item => item !== tag));
     if (!event || tags.length === 1) {
-      setExpanded(false);
+      setForm(null);
       field.current?.focus({ preventScroll: true });
       return;
     }
@@ -68,7 +68,7 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
   }
 
   function closePanel() {
-    setExpanded(false);
+    setForm(null);
     (trigger.current ?? field.current)?.focus({ preventScroll: true });
   }
 
@@ -102,7 +102,7 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
           <button ref={trigger} type="button" className="tag tag-editor-more"
             aria-label={t('Все теги') + ' (' + tags.length + ')'}
             aria-expanded={expanded} aria-controls={expanded ? panelId : undefined}
-            title={t('Все теги')} onClick={() => expanded ? closePanel() : setExpanded(true)}>
+            title={t('Все теги')} onClick={e => expanded ? closePanel() : setForm(e.currentTarget.form)}>
             +{extraCount}
           </button>
         )}

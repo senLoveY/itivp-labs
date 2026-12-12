@@ -9,6 +9,7 @@ import { moveItem } from './moveItem';
 import TagInput from './TagInput';
 import { collectTags } from './tags';
 import PostAssistant from './PostAssistant';
+import usePostAssistant from './usePostAssistant';
 import usePostDraft from './usePostDraft';
 
 const POST_LIMIT = 280;
@@ -19,6 +20,10 @@ function TweetForm({ username, sending, onAdd }) {
   const [open, setOpen] = useState(false);
   const { draft, update, clear, ready, storageError } = usePostDraft();
   const { text, tags, tagDraft, images } = draft;
+  const assistant = usePostAssistant(text, open);
+  const assisting = Boolean(assistant.view);
+  const assistantTrigger = useRef(null);
+  const [original, setOriginal] = useState(null);
   const hasDraft = Boolean(text || tags.length || tagDraft || images.length);
   const publishing = useRef(false);
   const overLimit = text.length > POST_LIMIT;
@@ -105,20 +110,37 @@ function TweetForm({ username, sending, onAdd }) {
     };
   }, [open]);
 
+  function closeAssistant(target = assistantTrigger) {
+    assistant.close();
+    requestAnimationFrame(() => target.current?.focus({ preventScroll: true }));
+  }
+
+  function applySuggestion(suggestion) {
+    if (suggestion.text) {
+      setOriginal(text);
+      update({ text: suggestion.text });
+    } else {
+      update({ tags: collectTags([...tags, ...suggestion.tags], '') });
+    }
+    closeAssistant(textField);
+  }
+
   function closeComposer() {
+    assistant.close();
     dragDepth.current = 0;
     setDraggingImage(false);
     setOpen(false);
   }
 
   function discardDraft(expected) {
+    setOriginal(null);
     clear(expected);
     setImageError('');
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!canPublish || publishing.current) return;
+    if (assisting || !canPublish || publishing.current) return;
 
     publishing.current = true;
     const hashtags = collectTags(tags, tagDraft);
@@ -151,22 +173,28 @@ function TweetForm({ username, sending, onAdd }) {
       <dialog ref={composer} className="composer-dialog new-post-dialog" aria-labelledby={titleId}
         onCancel={e => {
           e.preventDefault();
-          closeComposer();
+          if (assisting) closeAssistant();
+          else closeComposer();
         }}
         onClick={e => {
-          if (e.target === e.currentTarget) closeComposer();
+          if (e.target === e.currentTarget) {
+            if (assisting) closeAssistant();
+            else closeComposer();
+          }
         }}>
         <form className={draggingImage ? 'modal modal-file-drag' : 'modal'}
           onSubmit={handleSubmit}
           onDragEnter={e => {
             if (!isFileDrag(e)) return;
             e.preventDefault();
+            if (assisting) return;
             dragDepth.current += 1;
             setDraggingImage(true);
           }}
           onDragOver={e => {
             if (!isFileDrag(e)) return;
             e.preventDefault();
+            if (assisting) return;
             e.dataTransfer.dropEffect = 'copy';
           }}
           onDragLeave={() => {
@@ -176,11 +204,12 @@ function TweetForm({ username, sending, onAdd }) {
           onDrop={e => {
             if (!isFileDrag(e)) return;
             e.preventDefault();
+            if (assisting) return;
             dragDepth.current = 0;
             setDraggingImage(false);
             attachImages(e.dataTransfer.files);
           }}>
-          <div className="modal-head">
+          <div className="modal-head" inert={assisting}>
             <h2 id={titleId}>{t('Новая публикация')}</h2>
             <div className="composer-tools">
               <button type="button" className="attachment-button" disabled={!hasDraft && !images.length}
@@ -195,11 +224,16 @@ function TweetForm({ username, sending, onAdd }) {
             </div>
           </div>
 
-          <div className="modal-body">
+          <div className="modal-body" inert={assisting}>
             <div className="modal-fields">
               <div className="modal-author">
                 <UserAvatar username={username} aria-hidden="true" />
                 <b>{username && '@' + username}</b>
+                {original !== null && <button type="button" className="assistant-undo" onClick={() => {
+                  update({ text: original });
+                  setOriginal(null);
+                  textField.current.focus();
+                }}>{t('Вернуть исходный')}</button>}
               </div>
               <textarea
                 ref={textField}
@@ -207,7 +241,10 @@ function TweetForm({ username, sending, onAdd }) {
                 aria-describedby={overLimit ? limitHintId : undefined}
                 placeholder={t('Что нового?')}
                 value={text}
-                onChange={e => update({ text: e.target.value })}
+                onChange={e => {
+                  setOriginal(null);
+                  update({ text: e.target.value });
+                }}
                 onKeyDown={handleKeyDown}
                 rows={4}
                 maxLength={DRAFT_LIMIT}
@@ -230,7 +267,7 @@ function TweetForm({ username, sending, onAdd }) {
           </div>
 
           {draggingImage && <div className="modal-drop-hint">{t('Отпусти изображения, чтобы прикрепить')}</div>}
-          <div className="modal-foot">
+          <div className="modal-foot" inert={assisting}>
             <div className="composer-tools">
               <div className="post-image-picker">
                 <input ref={imagePicker} type="file" hidden multiple
@@ -246,16 +283,15 @@ function TweetForm({ username, sending, onAdd }) {
                   </svg>
                 </button>
               </div>
-              {open && <PostAssistant
-                text={text}
-                onApplyText={suggestion => {
-                  update({ text: suggestion });
-                  textField.current?.focus();
-                }}
-                onApplyTags={suggestion => {
-                  update({ tags: collectTags([...tags, ...suggestion], tagDraft), tagDraft: '' });
-                }}
-              />}
+              <button type="button" ref={assistantTrigger} className="attachment-button assistant-trigger"
+                disabled={!text.trim()} onClick={assistant.menu}
+                aria-label={t('Помощник DeepSeek')} title={t('Помощник DeepSeek')}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                  strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 3.5 11.9 9l5.6 2-5.6 2L10 18.5 8.1 13l-5.6-2 5.6-2L10 3.5Z" />
+                  <path d="M18.5 3.5v4m-2-2h4M19 15v5m-2.5-2.5h5" />
+                </svg>
+              </button>
             </div>
             <span className={overLimit ? 'modal-count at-limit' : 'modal-count'}
               title={overLimit ? t('Перед публикацией сократите черновик до 280 символов.') : undefined}>
@@ -265,6 +301,8 @@ function TweetForm({ username, sending, onAdd }) {
               {t('Опубликовать')}
             </button>
           </div>
+          {assisting && <PostAssistant assistant={assistant} existingTags={collectTags(tags, tagDraft)}
+            onClose={() => closeAssistant()} onApply={applySuggestion} />}
         </form>
       </dialog>
     </>
