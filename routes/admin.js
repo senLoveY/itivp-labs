@@ -4,6 +4,8 @@ const { AdminAuditEvent, User, LoginLog, sequelize } = require('../models');
 const { getIO, getOnlineCount } = require('../socket');
 const { overview, LAST_24_HOURS } = require('../services/adminStats');
 
+const assistantStats = require('../services/postAssistStats');
+
 const router = express.Router();
 router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -31,7 +33,7 @@ function pageResult(count, { page, limit }) {
 router.get('/stats', async (req, res) => {
     const days = Number(req.query.days ?? 7);
     if (![7, 30].includes(days)) return res.sendStatus(400);
-    res.json(await overview(days));
+    res.json({ ...await overview(days), assistant: assistantStats.snapshot() });
 });
 
 router.get('/stats/online', (req, res) => {

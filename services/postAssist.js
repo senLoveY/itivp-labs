@@ -1,5 +1,7 @@
 const normalizeHashtags = require('../utils/hashtags');
 
+const changedDetails = require('./postAssistChecks');
+
 const TASKS = new Map([
     ['shorten', 'Shorten the draft to at most 280 UTF-16 code units and strictly fewer than the input. Remove filler first.'],
     ['proofread', 'Correct spelling, grammar and punctuation only. Keep the original phrasing and author voice. If already correct, return the original unchanged.'],
@@ -40,7 +42,8 @@ function validateSuggestion(action, draft, result) {
             (action === 'shorten' && (text.length > 280 || text.length >= draft.length))) {
             throw new Error('DeepSeek returned an invalid draft');
         }
-        return { text };
+        const warnings = changedDetails(draft, text);
+        return warnings.length ? { text, warnings } : { text };
     }
 
     if (!Array.isArray(result.tags) || result.tags.length < 1 || result.tags.length > 5 ||
@@ -54,7 +57,7 @@ function validateSuggestion(action, draft, result) {
     return { tags };
 }
 
-async function generateSuggestion({ action, text, apiKey, signal }) {
+async function generateSuggestion({ action, text, apiKey, signal, onUsage }) {
     const task = TASKS.get(action);
     if (!task) throw new Error('Unsupported assistant action');
     const editingRules = action === 'tags' ? '' :
@@ -80,9 +83,12 @@ async function generateSuggestion({ action, text, apiKey, signal }) {
     });
     if (!response.ok) {
         await response.body?.cancel();
-        return { providerStatus: response.status };
+        const retryAfter = Number(response.headers.get('retry-after'));
+        return { providerStatus: response.status, retryAfter };
     }
     const completion = await readCompletion(response.body);
+    const tokens = completion?.usage?.total_tokens;
+    if (Number.isSafeInteger(tokens) && tokens >= 0) onUsage?.(tokens);
     const choice = completion?.choices?.[0];
     const content = choice?.message?.content;
     if (choice?.finish_reason !== 'stop' || typeof content !== 'string' || !content.trim()) {

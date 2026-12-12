@@ -10,6 +10,34 @@ const actions = {
   tags: { label: 'Предложить теги', path: 'M10 3 6 21M18 3l-4 18M4 9h17M3 15h17' }
 };
 
+const warningLabels = {
+  links: 'ссылки и адреса',
+  mentions: 'упоминания и теги',
+  dates: 'даты',
+  numbers: 'числа, время и суммы'
+};
+
+function RetryButton({ retryAt, onRetry }) {
+  const { t } = usePreferences();
+  const [seconds, setSeconds] = useState(() => Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)));
+
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setSeconds(remaining);
+      if (!remaining) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [retryAt]);
+
+  return (
+    <button type="button" className="btn-main btn-pill" disabled={seconds > 0} onClick={onRetry}>
+      {t('Повторить')}{seconds > 0 && ' · ' + seconds + ' ' + t('сек.')}
+    </button>
+  );
+}
+
 function Icon({ path }) {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
@@ -91,6 +119,9 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
               {t('Вариант ИИ')} · {result.length}
             </button>
           </div>
+          {!!suggestion.warnings?.length && <p role="alert" className="assistant-warning">
+            {t('Проверьте изменения')} · {suggestion.warnings.map(key => t(warningLabels[key])).join(' · ')}
+          </p>}
           {unchanged && <p className="hint">{t('Текст остался без изменений.')}</p>}
           {result.length > limit && !original && <p className="hint">{t('Перед публикацией сократите черновик до 280 символов.')}</p>}
           <p key={String(original)} className="assistant-copy" dir="auto">{original ? text : result}</p>
@@ -108,9 +139,10 @@ export default function PostAssistant({ assistant, existingTags, onApply, onClos
 
       <footer className="assistant-footer">
         {!action && <small className="hint">{t('Текст черновика отправится в DeepSeek.')}</small>}
-        {error && <button type="button" className="btn-main btn-pill" onClick={() => ask(action, view.regenerate)}>
-          {t('Повторить')}
+        {error && view.regenerate && <button type="button" onClick={() => ask(action)}>
+          {t('Прошлый вариант')}
         </button>}
+        {error && <RetryButton retryAt={view.retryAt} onRetry={() => ask(action, view.regenerate)} />}
         {suggestion && <button type="button" className="assistant-regenerate" onClick={regenerate}>
           <Icon path="M3 11a9 9 0 1 1 2 7M3 4v7h7" />{t(tags ? 'Ещё варианты' : 'Другой вариант')}
         </button>}

@@ -171,9 +171,16 @@ function TweetForm({ username, sending, onAdd }) {
       </div>
 
       <dialog ref={composer} className="composer-dialog new-post-dialog" aria-labelledby={titleId}
+        onKeyDown={e => {
+          if (assisting && e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeAssistant();
+          }
+        }}
         onCancel={e => {
           e.preventDefault();
-          if (assisting) closeAssistant();
+          if (assisting && e.cancelable) closeAssistant();
           else closeComposer();
         }}
         onClick={e => {

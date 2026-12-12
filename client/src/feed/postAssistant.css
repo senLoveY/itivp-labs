@@ -108,6 +108,15 @@
   line-height: 1.5;
 }
 
+.assistant-warning {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--warning-text);
+  background: var(--warning-bg);
+}
+
 .assistant-status {
   min-height: 100%;
   display: flex;
@@ -169,6 +178,10 @@
 }
 
 @media (max-width: 360px) {
+  .new-post-dialog .modal-head { padding-inline: 10px; gap: 4px; }
+  .new-post-dialog .modal-head h2 { font-size: 15px; }
+  .new-post-dialog .modal-foot > .btn-pill { padding-inline: 8px; font-size: 12px; }
+  .new-post-dialog .modal-foot .attachment-button { width: 40px; }
   .assistant-content { padding-inline: 10px; padding-bottom: 6px; }
   .assistant-copy { margin-top: 10px; font-size: 14px; line-height: 1.4; }
 }

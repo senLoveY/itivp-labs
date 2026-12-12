@@ -101,6 +101,7 @@ export default function OverviewTab() {
     };
   }, []);
 
+  const assistant = data?.assistant;
   const totals = data?.totals ?? {};
   const formatter = new Intl.NumberFormat(language);
   const number = value => value == null ? '—' : formatter.format(value);
@@ -136,6 +137,19 @@ export default function OverviewTab() {
             : <AdminListState loading={loading} />}
         </div>
       </section>
+      {assistant && <details className="admin-card admin-chart-details">
+        <summary>{t('Помощник DeepSeek')} · {t('С запуска сервера')}</summary>
+        <table className="admin-chart-data">
+          <tbody>
+            <tr><th scope="row">{t('Запросы к модели')}</th><td>{number(assistant.requests)}</td></tr>
+            <tr><th scope="row">{t('Ошибки запросов')}</th><td>{number(assistant.errors)}</td></tr>
+            <tr><th scope="row">{t('Отменено')}</th><td>{number(assistant.cancelled)}</td></tr>
+            <tr><th scope="row">{t('Среднее время ответа, мс')}</th><td>{number(assistant.averageMs)}</td></tr>
+            <tr><th scope="row">{t('Токены по данным DeepSeek')}</th><td>{number(assistant.tokens)}</td></tr>
+            <tr><th scope="row">{t('Ответы с данными о токенах')}</th><td>{number(assistant.measured)}</td></tr>
+          </tbody>
+        </table>
+      </details>}
     </section>
   );
 }

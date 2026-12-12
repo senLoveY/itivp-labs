@@ -2,6 +2,8 @@ const express = require('express');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { generateSuggestion, isValidRequest } = require('../services/postAssist');
 
+const stats = require('../services/postAssistStats');
+
 const router = express.Router();
 const WINDOW_MS = 60_000;
 const REQUESTS_PER_ACCOUNT = 5;
@@ -17,6 +19,12 @@ router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
 });
+
+function rateLimited(res, seconds) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(seconds));
+    res.set('Retry-After', String(retryAfterSeconds));
+    return res.status(429).json({ error: 'Слишком много запросов. Попробуйте чуть позже.', retryAfterSeconds });
+}
 
 router.post('/post-assist', verifyToken, isNotBanned, express.json({ limit: '16kb' }), async (req, res) => {
     if (!isValidRequest(req.body)) {
@@ -35,12 +43,10 @@ router.post('/post-assist', verifyToken, isNotBanned, express.json({ limit: '16k
     }
     const accountRequests = usage.get(accountId) ?? 0;
     if (requests >= REQUESTS_PER_WINDOW || accountRequests >= REQUESTS_PER_ACCOUNT) {
-        res.set('Retry-After', String(Math.ceil((resetAt - now) / 1000)));
-        return res.status(429).json({ error: 'Слишком много запросов. Попробуйте чуть позже.' });
+        return rateLimited(res, (resetAt - now) / 1000);
     }
     if (pending.has(accountId) || pending.size >= MAX_PENDING) {
-        res.set('Retry-After', '2');
-        return res.status(429).json({ error: 'Слишком много запросов. Попробуйте чуть позже.' });
+        return rateLimited(res, 2);
     }
 
     usage.set(accountId, accountRequests + 1);
@@ -51,22 +57,28 @@ router.post('/post-assist', verifyToken, isNotBanned, express.json({ limit: '16k
     const timeout = AbortSignal.timeout(TIMEOUT_MS);
     const abort = () => client.abort();
     res.once('close', abort);
+    const { action, text } = req.body;
     let status = 200;
+    let totalTokens = null;
 
     try {
-        const { action, text } = req.body;
         const result = await generateSuggestion({
             action,
             text: text.trim(),
             apiKey,
+            onUsage: tokens => { totalTokens = tokens; },
             signal: AbortSignal.any([client.signal, timeout])
         });
         if (client.signal.aborted) {
             status = 499;
             return;
         }
+        if (result.providerStatus === 429) {
+            status = 429;
+            return rateLimited(res, result.retryAfter > 0 && result.retryAfter <= 3600 ? result.retryAfter : 30);
+        }
         if (result.providerStatus) {
-            status = result.providerStatus === 429 || result.providerStatus >= 500 ? 503 : 502;
+            status = result.providerStatus >= 500 ? 503 : 502;
             return res.status(status).json({ error: 'Помощник пока недоступен.' });
         }
         return res.json(result.suggestion);
@@ -82,7 +94,9 @@ router.post('/post-assist', verifyToken, isNotBanned, express.json({ limit: '16k
     } finally {
         pending.delete(accountId);
         res.removeListener('close', abort);
-        console.info('Post assistant', { status, durationMs: Date.now() - now });
+        const metrics = { action, status, durationMs: Date.now() - now, totalTokens };
+        stats.record(metrics);
+        console.info('Post assistant', metrics);
     }
 });
 
