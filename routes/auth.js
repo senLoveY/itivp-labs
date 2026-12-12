@@ -126,6 +126,9 @@ router.post('/login', async (req, res) => {
         if (typeof email !== 'string' || typeof password !== 'string') {
             return res.status(400).json({ error: "Email and password are required" });
         }
+        if (email.length > 255 || password.length > 1024) {
+            return res.status(400).json({ error: 'Слишком длинный email или пароль.' });
+        }
         const ip = req.ip || req.socket.remoteAddress;
         const userAgent = req.headers['user-agent'] || 'Unknown';
 

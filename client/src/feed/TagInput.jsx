@@ -82,6 +82,7 @@ export default function TagInput({ tags, draft, onChange, onDraftChange }) {
         title={t('Добавить тег и нажать Enter')}
         placeholder={t('Добавить тег')}
         enterKeyHint="done"
+        maxLength={281}
         value={draft}
         onChange={e => onDraftChange(e.target.value)}
         onKeyDown={e => {
