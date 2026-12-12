@@ -115,6 +115,8 @@ export const fetchChatMessagesAPI = (peerId, ids, signal) =>
   api.get(chatMessagePath(peerId), { params: { ids: ids.join(',') }, signal });
 export const editChatMessageAPI = (peerId, messageId, text) => api.patch(chatMessagePath(peerId, messageId), { text });
 export const deleteChatMessageAPI = (peerId, messageId, scope) => api.delete(chatMessagePath(peerId, messageId), { params: { scope } });
+export const searchChatAPI = (peerId, q, before, signal) =>
+  api.get('/messages/with/' + peerId + '/search', { params: { q, before }, signal });
 export const fetchChatAPI = (peerId, params, signal) => api.get('/messages/with/' + peerId, { params, signal });
 export const sendMessageAPI = (peerId, data, image) => {
   if (!image) return api.post('/messages/with/' + peerId, data);

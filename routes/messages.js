@@ -328,6 +328,43 @@ router.post('/with/:peerId', parseMessageUpload, async (req, res) => {
     res.status(result.status).json(message);
 });
 
+router.get('/with/:peerId/search', async (req, res) => {
+    const userId = req.user.id;
+    const peerId = readId(req.params.peerId);
+    const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const before = req.query.before === undefined ? null : readId(req.query.before);
+    if (!peerId || peerId === userId || !query || query.length > 200 || query.includes('\0') ||
+        (req.query.before !== undefined && before === null)) {
+        return res.sendStatus(400);
+    }
+
+    const chat = await DirectChat.findOne({ where: pair(userId, peerId), attributes: ['id'] });
+    if (!chat) return res.json({ messages: [], nextBefore: null });
+
+    const pageSize = 20;
+    const position = sequelize.fn('strpos', sequelize.fn('lower', sequelize.col('text')), query.toLowerCase());
+    const where = visibleMessages(userId, { chatId: chat.id, deletedAt: null });
+    where[Op.and] = [where[Op.and], sequelize.where(position, { [Op.gt]: 0 })];
+    if (before !== null) where.id = { [Op.lt]: before };
+
+    const results = await DirectMessage.findAll({
+        where,
+        attributes: ['id', 'senderId', 'createdAt', 'text', [position, 'position']],
+        order: [['id', 'DESC']],
+        limit: pageSize + 1,
+        raw: true
+    });
+    const page = results.slice(0, pageSize);
+    const messages = page.map(({ text, position, ...message }) => {
+        const letters = Array.from(text);
+        const start = Math.max(0, position - 41);
+        const end = position - 1 + Array.from(query).length + 60;
+        const snippet = letters.slice(start, end).join('');
+        return { ...message, snippet: (start ? '…' : '') + snippet + (end < letters.length ? '…' : '') };
+    });
+    res.json({ messages, nextBefore: results.length > pageSize ? page.at(-1).id : null });
+});
+
 router.get('/with/:peerId/messages', async (req, res) => {
     const userId = req.user.id;
     const peerId = readId(req.params.peerId);

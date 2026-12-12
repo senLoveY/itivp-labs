@@ -1,6 +1,8 @@
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import CloseIcon from '../components/CloseIcon';
+import { SearchIcon } from '../components/Icons';
+import ChatSearch from './ChatSearch';
 import useObjectURLs from '../hooks/useObjectURLs';
 import ChatPhoto from './ChatPhoto';
 import { CHAT_EMOJIS, REACTIONS } from './chatEmojis';
@@ -72,6 +74,8 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
   const [attachmentError, setAttachmentError] = useState('');
   const [reply, setReply] = useState(null);
   const [highlighted, setHighlighted] = useState(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchTrigger = useRef(null);
   const [picker, setPicker] = useState(null);
   const [action, setAction] = useState(null);
   const [editText, setEditText] = useState('');
@@ -231,17 +235,24 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
     if (!await loadOlder()) olderAnchor.current = null;
   }
 
-  async function jumpToReply(id) {
+  async function jumpToMessage(id) {
     const viewport = area.current;
     const row = viewport.querySelector('[data-message-id="' + id + '"]');
     if (row) {
       focusMessage(viewport, row, id);
-      return;
+      return true;
     }
-    if (loadingWindow) return;
+    if (loadingWindow) return false;
     requestedMessage.current = id;
     shouldFollow.current = false;
-    if (!await loadWindow({ around: id })) requestedMessage.current = null;
+    if (await loadWindow({ around: id })) return true;
+    requestedMessage.current = null;
+    return false;
+  }
+
+  function closeSearch() {
+    setSearchOpen(false);
+    searchTrigger.current?.focus({ preventScroll: true });
   }
 
   function selectReply(message) {
@@ -384,12 +395,19 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
           <>
             <UserAvatar username={chat.peer.username} hasAvatar={chat.peer.hasAvatar} as="span" aria-hidden="true" />
             <Link className="chat-peer-link" to={'/users/' + encodeURIComponent(chat.peer.username)}>@{chat.peer.username}</Link>
+            <button ref={searchTrigger} type="button" className="chat-reaction-action chat-search-trigger"
+              aria-expanded={searchOpen && active} aria-label={t('Поиск в переписке')} title={t('Поиск в переписке')}
+              onClick={() => setSearchOpen(value => !value)}><SearchIcon /></button>
             <button type="button" className="chat-block-button" disabled={changingBlock} onClick={toggleBlock}>
               {t(chat.blockedByMe ? 'Разблокировать сообщения' : 'Заблокировать сообщения')}
             </button>
           </>
         )}
       </header>
+      {chat && searchOpen && active && (
+        <ChatSearch peerId={peerId} userId={userId} username={chat.peer.username}
+          onClose={closeSearch} onSelect={jumpToMessage} busy={loadingWindow} />
+      )}
       {error && (
         <p className="error chat-notice" role="alert">
           {t(error)} {!unavailable && <button type="button" onClick={reload}>{t('Повторить')}</button>}
@@ -418,7 +436,7 @@ export default function ChatThread({ peerId, userId, active = true, onBack }) {
                     <div className="chat-message-row">
                       <div className="chat-bubble">
                         {message.reply && <ChatQuote reply={message.reply} userId={userId} username={chat.peer.username}
-                          onClick={() => jumpToReply(message.reply.id)} />}
+                          onClick={() => jumpToMessage(message.reply.id)} />}
                         {(message.image || message.preview) && (
                           <ChatPhoto peerId={peerId} messageId={message.id} image={message.image} preview={message.preview} />
                         )}
