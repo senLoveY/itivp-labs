@@ -1,10 +1,11 @@
+import { defaultNotificationToasts, normalizeNotificationToasts } from '../notifications/types';
 import { openPostDraft } from './postDraftStorage';
 import { normalizeSearchHistory } from '../search/history';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export const defaultPreferences = { theme: 'light', language: 'ru', searchHistory: [] };
+export const defaultPreferences = { theme: 'light', language: 'ru', searchHistory: [], notificationToasts: defaultNotificationToasts };
 
 function toBase64(bytes) {
   return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
@@ -61,7 +62,8 @@ export async function openPreferences({ key, slot }, storage = localStorage) {
   const initial = saved === null ? defaultPreferences : {
     theme: saved?.theme === 'dark' ? 'dark' : 'light',
     language: saved?.language === 'en' ? 'en' : 'ru',
-    searchHistory: normalizeSearchHistory(saved?.searchHistory)
+    searchHistory: normalizeSearchHistory(saved?.searchHistory),
+    notificationToasts: normalizeNotificationToasts(saved?.notificationToasts)
   };
   return {
     initial,

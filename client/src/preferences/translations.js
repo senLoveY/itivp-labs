@@ -242,6 +242,8 @@ export const english = {
   'Уже есть аккаунт?': 'Already have an account?',
   'Нет аккаунта?': 'Need an account?',
   'Загрузка...': 'Loading...',
+  'Выберите, какие уведомления будут всплывать на экране. Все события остаются в списке уведомлений.':
+    'Choose which notifications appear on screen. All activity stays in your notification list.',
   'Новый лайк': 'New like',
   'Новый комментарий': 'New comment',
   'Новый ответ': 'New reply',

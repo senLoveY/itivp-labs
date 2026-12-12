@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import displayUsername from '../profile/displayUsername';
 import { usePreferences } from '../preferences/context';
 import { useEffect, useRef, useState } from 'react';
-import { notificationTitles } from '../notifications/useNotifications';
+import { notificationTitles } from '../notifications/types';
 import { BellIcon } from './Icons';
 
 function notificationURL({ tweetId, commentId, replyId }) {

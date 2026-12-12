@@ -4,6 +4,7 @@ import { clearCache } from '../cache';
 import Loader from '../components/Loader';
 import { usePreferences } from '../preferences/context';
 import PreferencesControls from '../preferences/PreferencesControls';
+import NotificationSettings from '../notifications/NotificationSettings';
 import MessageSettings from '../messages/MessageSettings';
 import SettingsAccounts from './SettingsAccounts';
 import './settings.css';
@@ -44,6 +45,7 @@ export default function SettingsPage() {
         <h2 className="settings-card-title" id="interface-settings">{t('Интерфейс')}</h2>
         <PreferencesControls />
       </section>
+      <NotificationSettings />
       <MessageSettings />
       <section className="settings-card" aria-labelledby="muted-settings">
         <h2 className="settings-card-title" id="muted-settings">{t('Скрытые аккаунты')}</h2>

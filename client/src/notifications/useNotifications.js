@@ -4,18 +4,14 @@ import { usePreferences } from '../preferences/context';
 import displayUsername from '../profile/displayUsername';
 import { socket } from '../socket';
 
-export const notificationTitles = {
-  like: 'Новый лайк',
-  comment: 'Новый комментарий',
-  reply: 'Новый ответ',
-  mention: 'Новое упоминание'
-};
+import { notificationTitles } from './types';
 
 export default function useNotifications(enabled, onToast) {
-  const { t } = usePreferences();
+  const { t, ready, notificationToasts } = usePreferences();
   const [snapshot, setSnapshot] = useState({ items: [], unread: 0 });
   const refresh = useRef(null);
   const notify = useEffectEvent(notification => {
+    if (!ready || notificationToasts[notification.type] === false) return;
     const title = t(notificationTitles[notification.type] ?? notification.type);
     onToast(`${title} ${t('от')} ${displayUsername(notification.from, t)}`);
   });

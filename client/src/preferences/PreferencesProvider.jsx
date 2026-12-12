@@ -14,7 +14,7 @@ export default function PreferencesProvider({ signedIn, children }) {
   const pendingSearches = useRef([]);
   const animateTheme = useRef(false);
   const animateLanguage = useRef(false);
-  const { theme, language, searchHistory } = preferences ?? storage?.initial ?? defaultPreferences;
+  const { theme, language, searchHistory, notificationToasts } = preferences ?? storage?.initial ?? defaultPreferences;
 
   useEffect(() => {
     if (!signedIn) return;
@@ -119,12 +119,20 @@ export default function PreferencesProvider({ signedIn, children }) {
     });
   }, [storage]);
 
+  const changeNotificationToast = useCallback((type, enabled) => {
+    if (!storage) return;
+    setPreferences(previous => {
+      const current = previous ?? storage.initial;
+      return { ...current, notificationToasts: { ...current.notificationToasts, [type]: enabled } };
+    });
+  }, [storage]);
+
   const t = useCallback(text => language === 'en' && Object.hasOwn(english, text) ? english[text] : text, [language]);
   const value = useMemo(() => ({
     theme, language, toggleTheme, toggleLanguage, t, ready: Boolean(storage), loadError, saveError, retry,
-    searchHistory, rememberSearch, changeSearchHistory, draftStorage: storage?.draftStorage
+    notificationToasts, changeNotificationToast, searchHistory, rememberSearch, changeSearchHistory, draftStorage: storage?.draftStorage
   }), [theme, language, toggleTheme, toggleLanguage, t, storage, loadError, saveError, retry,
-    searchHistory, rememberSearch, changeSearchHistory]);
+    notificationToasts, changeNotificationToast, searchHistory, rememberSearch, changeSearchHistory]);
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
