@@ -265,6 +265,7 @@ export const english = {
   'Сортировка': 'Sort by',
   'Комментарий или ответ недоступен.': 'The comment or reply is unavailable.',
   'Лайки на пост': 'Post likes',
+  'Все фото': 'All photos',
   'Фото в переписке': 'Conversation photos',
   'В переписке пока нет фото.': 'No photos in this conversation yet.',
   'Не удалось загрузить фотографии.': 'Could not load photos.',
