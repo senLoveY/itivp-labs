@@ -2,7 +2,8 @@ export const notificationTitles = {
   like: 'Новый лайк',
   comment: 'Новый комментарий',
   reply: 'Новый ответ',
-  mention: 'Новое упоминание'
+  mention: 'Новое упоминание',
+  follow: 'Новый подписчик'
 };
 
 export const defaultNotificationToasts = Object.fromEntries(

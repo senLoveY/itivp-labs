@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { notificationTitles } from '../notifications/types';
 import { BellIcon } from './Icons';
 
-function notificationURL({ tweetId, commentId, replyId }) {
+function notificationURL({ type, from, tweetId, commentId, replyId }) {
+  if (type === 'follow') return from ? '/users/' + encodeURIComponent(from) : null;
   if (!tweetId) return null;
   const path = '/tweets/' + tweetId;
   if (!commentId) return path;
@@ -64,7 +65,9 @@ function NotificationBell({ items, unread, markAllRead }) {
             const title = n.actorCount > 1
               ? t('Лайки на пост') + ' · ' + n.actorCount
               : t(notificationTitles[n.type] ?? n.type);
-            const label = <><b>{title}</b>{!(n.actorCount > 1) && <> {t('от')} {displayUsername(n.from, t)}</>}</>;
+            const label = <><b>{title}</b>{!(n.actorCount > 1) && (
+              <> {n.type === 'follow' ? '·' : t('от')} {displayUsername(n.from, t)}</>
+            )}</>;
             return (
               <div key={n._id} className={n.read ? 'bell-item' : 'bell-item unread'}>
                 <div>
