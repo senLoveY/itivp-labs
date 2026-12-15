@@ -54,48 +54,50 @@ export default function EmailSecurity() {
   return (
     <section className="settings-card" aria-labelledby="email-security-heading">
       <h2 className="settings-card-title" id="email-security-heading">{t('Безопасность входа')}</h2>
-      {settings && (
-        <>
-          <p className="settings-note">{t(settings.verified ? 'Почта подтверждена.' : 'Подтвердите почту для восстановления пароля.')}</p>
-          <p className="settings-note">{t(settings.enabled ? 'Вход по коду из письма включён.' : 'Вход по коду из письма выключен.')}</p>
-          {!settings.mailAvailable && <p className="settings-note">{t('Почта временно недоступна.')}</p>}
-          {settings.mailAvailable && !intent && (
-            <div className="email-security-actions">
-              {!settings.verified && <button type="button" className="settings-button" onClick={() => setIntent('verify')}>
-                {t('Подтвердить почту')}
-              </button>}
-              <button type="button" className="settings-button" onClick={() => setIntent(settings.enabled ? 'disable' : 'enable')}>
-                {t(settings.enabled ? 'Отключить вход по коду' : 'Включить вход по коду')}
-              </button>
-            </div>
-          )}
-          {intent && (
-            <form className="form email-security-form" onSubmit={submit}>
-              {challengeId ? (
-                <>
-                  <p className="hint">{t('Код отправлен на вашу почту и действует 5 минут.')}</p>
-                  <EmailCodeField code={code} onChange={setCode} />
-                </>
-              ) : (
-                <div className="login-field">
-                  <label htmlFor="email-security-password">{t('Пароль')}</label>
-                  <input id="email-security-password" type="password" autoComplete="current-password"
-                    maxLength={1024} required value={password}
-                    onChange={event => setPassword(event.target.value)} />
-                </div>
-              )}
-              {intent !== 'verify' && <p className="hint">{t('После изменения нужно будет войти заново.')}</p>}
+      <div className="email-security-body">
+        {settings && (
+          <>
+            <p className="settings-note">{t(settings.verified ? 'Почта подтверждена.' : 'Подтвердите почту для восстановления пароля.')}</p>
+            <p className="settings-note">{t(settings.enabled ? 'Вход по коду из письма включён.' : 'Вход по коду из письма выключен.')}</p>
+            {!settings.mailAvailable && <p className="settings-note">{t('Почта временно недоступна.')}</p>}
+            {settings.mailAvailable && !intent && (
               <div className="email-security-actions">
-                <button type="submit" className="btn-main" disabled={busy || (challengeId && code.length !== 6)}>
-                  {t(challengeId ? 'Подтвердить' : 'Отправить код')}
+                {!settings.verified && <button type="button" className="settings-button" onClick={() => setIntent('verify')}>
+                  {t('Подтвердить почту')}
+                </button>}
+                <button type="button" className="settings-button" onClick={() => setIntent(settings.enabled ? 'disable' : 'enable')}>
+                  {t(settings.enabled ? 'Отключить вход по коду' : 'Включить вход по коду')}
                 </button>
-                <button type="button" className="settings-button" disabled={busy} onClick={closeForm}>{t('Отмена')}</button>
               </div>
-            </form>
-          )}
-        </>
-      )}
-      {error && <p className="settings-error" role="alert">{t(error)}</p>}
+            )}
+            {intent && (
+              <form className="form email-security-form" onSubmit={submit}>
+                {challengeId ? (
+                  <>
+                    <p className="hint">{t('Код отправлен на вашу почту и действует 5 минут.')}</p>
+                    <EmailCodeField code={code} onChange={setCode} />
+                  </>
+                ) : (
+                  <div className="login-field">
+                    <label htmlFor="email-security-password">{t('Пароль')}</label>
+                    <input id="email-security-password" type="password" autoComplete="current-password"
+                      maxLength={1024} required value={password}
+                      onChange={event => setPassword(event.target.value)} />
+                  </div>
+                )}
+                {intent !== 'verify' && <p className="hint">{t('После изменения нужно будет войти заново.')}</p>}
+                <div className="email-security-actions">
+                  <button type="submit" className="btn-main" disabled={busy || (challengeId && code.length !== 6)}>
+                    {t(challengeId ? 'Подтвердить' : 'Отправить код')}
+                  </button>
+                  <button type="button" className="settings-button" disabled={busy} onClick={closeForm}>{t('Отмена')}</button>
+                </div>
+              </form>
+            )}
+          </>
+        )}
+        {error && <p className="settings-error" role="alert">{t(error)}</p>}
+      </div>
     </section>
   );
 }

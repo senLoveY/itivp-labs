@@ -371,13 +371,29 @@
   cursor: inherit;
 }
 
+.email-security-body {
+  display: grid;
+  gap: 8px;
+  padding: 14px var(--settings-inset) 16px;
+}
+
+.email-security-body > .settings-note {
+  padding: 0;
+}
+
 .email-security-form {
-  margin-top: 12px;
+  margin: 0;
 }
 
 .email-security-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: stretch;
   gap: 8px;
-  margin-top: 8px;
+  margin-block-start: 4px;
+}
+
+.email-security-actions > button {
+  min-block-size: 44px;
+  margin: 0;
 }

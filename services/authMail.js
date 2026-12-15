@@ -15,7 +15,7 @@ function resetOrigin() {
     }
 }
 
-async function sendAuthMail({ to, subject, text }) {
+async function sendAuthMail({ to, subject, text, html }) {
     if (!mailConfigured()) throw new Error('Mail service is not configured');
     const user = process.env.GMAIL_SMTP_USER.trim();
     transport ??= nodemailer.createTransport({
@@ -23,7 +23,7 @@ async function sendAuthMail({ to, subject, text }) {
         auth: { user, pass: process.env.GMAIL_APP_PASSWORD.replace(/\s/g, '') },
         connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 10000
     });
-    await transport.sendMail({ from: { name: 'Микроблог', address: user }, to, subject, text });
+    await transport.sendMail({ from: { name: 'Микроблог', address: user }, to, subject, text, html });
 }
 
 module.exports = { mailConfigured, resetOrigin, sendAuthMail };
