@@ -247,6 +247,7 @@ export const english = {
   'Выберите, какие уведомления будут всплывать на экране. Все события остаются в списке уведомлений.':
     'Choose which notifications appear on screen. All activity stays in your notification list.',
   'Новый лайк': 'New like',
+  'Новый подписчик': 'New follower',
   'Новый комментарий': 'New comment',
   'Новый ответ': 'New reply',
   'от': 'from',

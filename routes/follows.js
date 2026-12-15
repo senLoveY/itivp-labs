@@ -2,6 +2,7 @@ const express = require('express');
 const { Follow, User } = require('../models');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
 const { normalizeUsername, validUsername } = require('../utils/username');
+const notify = require('../socket/notify');
 
 const router = express.Router();
 
@@ -11,13 +12,14 @@ function setFollow(following) {
             const username = normalizeUsername(req.params.username);
             if (!validUsername(username)) return res.status(404).json({ error: 'Пользователь не найден' });
 
-            const target = await User.findOne({ where: { username }, attributes: ['id'] });
+            const target = await User.findOne({ where: { username }, attributes: ['id', 'email'] });
             if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
             if (target.id === req.user.id) return res.status(400).json({ error: 'Нельзя подписаться на себя.' });
 
             const where = { followerId: req.user.id, followingId: target.id };
             if (following) {
-                await Follow.bulkCreate([where], { ignoreDuplicates: true });
+                const [, created] = await Follow.findOrCreate({ where });
+                if (created) await notify({ to: target.email, from: req.account.email, type: 'follow' });
             } else {
                 await Follow.destroy({ where });
             }

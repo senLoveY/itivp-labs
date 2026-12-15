@@ -13,7 +13,8 @@ export default function useNotifications(enabled, onToast) {
   const notify = useEffectEvent(notification => {
     if (!ready || notificationToasts[notification.type] === false) return;
     const title = t(notificationTitles[notification.type] ?? notification.type);
-    onToast(`${title} ${t('от')} ${displayUsername(notification.from, t)}`);
+    const separator = notification.type === 'follow' ? '·' : t('от');
+    onToast(`${title} ${separator} ${displayUsername(notification.from, t)}`);
   });
 
   useEffect(() => {
