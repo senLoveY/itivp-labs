@@ -370,3 +370,14 @@
   accent-color: var(--action);
   cursor: inherit;
 }
+
+.email-security-form {
+  margin-top: 12px;
+}
+
+.email-security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

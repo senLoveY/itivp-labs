@@ -1,21 +1,31 @@
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
-const verifyToken = (req, res, next) => {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
+const sessionMatches = (identity, account) => Boolean(account &&
+    (identity.version ?? 0) === account.sessionVersion && identity.email === account.email);
 
-    if (!token) {
+async function readSession(req) {
+    const token = req.headers.authorization?.split(' ')[1];
+    if (!token) return null;
+    let identity;
+    try {
+        identity = jwt.verify(token, process.env.JWT_SECRET);
+    } catch {
+        return null;
+    }
+    const account = await User.findByPk(identity.id);
+    return sessionMatches(identity, account) ? { identity, account } : null;
+}
+
+const verifyToken = async (req, res, next) => {
+    if (!req.headers.authorization?.split(' ')[1]) {
         return res.status(401).json({ error: "Access denied. Token not provided." });
     }
-
-    try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET);
-        req.user = decoded;
-        next();
-    } catch (error) {
-        return res.status(403).json({ error: "Invalid or expired token." });
-    }
+    const session = await readSession(req);
+    if (!session) return res.status(403).json({ error: "Invalid or expired token." });
+    req.user = session.identity;
+    req.account = session.account;
+    return next();
 };
 
 const isAdmin = (req, res, next) => {
@@ -26,38 +36,15 @@ const isAdmin = (req, res, next) => {
     }
 };
 
-const isNotBanned = async (req, res, next) => {
-    try {
-        if (!req.user) return res.status(401).json({ error: "Authorization required" });
-
-        const user = await User.findByPk(req.user.id);
-        if (!user) return res.status(404).json({ error: "User not found" });
-
-        if (user.isBanned) {
-            return res.status(403).json({ 
-                error: `Your account is banned. Reason: ${user.banReason}` 
-            });
-        }
-
-        req.account = user;
-        next();
-    } catch (error) {
-        console.error("Ban check error:", error);
-        res.status(500).json({ error: "Server error during account status check" });
+const isNotBanned = (req, res, next) => {
+    const user = req.account;
+    if (!user) return res.status(401).json({ error: "Authorization required" });
+    if (user.isBanned) {
+        return res.status(403).json({ error: `Your account is banned. Reason: ${user.banReason}` });
     }
+    return next();
 };
 
-// пользователь из токена, если он есть (для открытых маршрутов, например GET /tweets)
-const getUserFromToken = (req) => {
-    const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    if (!token) return null;
+const getUserFromToken = async req => (await readSession(req))?.identity ?? null;
 
-    try {
-        return jwt.verify(token, process.env.JWT_SECRET);
-    } catch (error) {
-        return null;
-    }
-};
-
-module.exports = { verifyToken, isAdmin, isNotBanned, getUserFromToken };
+module.exports = { verifyToken, isAdmin, isNotBanned, getUserFromToken, sessionMatches };

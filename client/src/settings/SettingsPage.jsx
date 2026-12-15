@@ -7,6 +7,7 @@ import PreferencesControls from '../preferences/PreferencesControls';
 import NotificationSettings from '../notifications/NotificationSettings';
 import MessageSettings from '../messages/MessageSettings';
 import SettingsAccounts from './SettingsAccounts';
+import EmailSecurity from './EmailSecurity';
 import './settings.css';
 
 export default function SettingsPage() {
@@ -45,6 +46,7 @@ export default function SettingsPage() {
         <h2 className="settings-card-title" id="interface-settings">{t('Интерфейс')}</h2>
         <PreferencesControls />
       </section>
+      <EmailSecurity />
       <NotificationSettings />
       <MessageSettings />
       <section className="settings-card" aria-labelledby="muted-settings">

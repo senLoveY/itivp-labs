@@ -49,6 +49,13 @@ export function getCurrentUser() {
   }
 }
 
+export const loginByEmailCodeAPI = (challenge, code) => api.post('/auth/login/code', { ...challenge, code });
+export const emailSecurityAPI = signal => api.get('/auth/email-security', { signal });
+export const startEmailSecurityAPI = (intent, password) => api.post('/auth/email-security', { intent, password });
+export const confirmEmailSecurityAPI = (challengeId, code) => api.post('/auth/email-security/confirm', { challengeId, code });
+export const forgotPasswordAPI = email => api.post('/auth/forgot-password', { email });
+export const resetPasswordAPI = (token, password) => api.post('/auth/reset-password', { token, password });
+
 export const loginAPI = (email, password) => api.post('/auth/login', { email, password });
 export const registerAPI = (email, username, password) => api.post('/auth/register', { email, username, password });
 

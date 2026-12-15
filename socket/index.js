@@ -1,6 +1,7 @@
 const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
+const { sessionMatches } = require('../middleware/auth');
 
 let io = null;
 
@@ -25,8 +26,8 @@ const initSocket = (server) => {
         }
 
         try {
-            const account = await User.findByPk(identity.id, { attributes: ['id', 'email', 'username', 'isBanned'] });
-            if (!account || account.isBanned) return next(new Error("Invalid or expired token."));
+            const account = await User.findByPk(identity.id, { attributes: ['id', 'email', 'username', 'isBanned', 'sessionVersion'] });
+            if (!sessionMatches(identity, account) || account.isBanned) return next(new Error("Invalid or expired token."));
             socket.data.user = { id: account.id, email: account.email, username: account.username };
             next();
         } catch (error) {

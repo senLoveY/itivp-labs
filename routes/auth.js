@@ -9,6 +9,59 @@ const { normalizeUsername, validUsername, reservedUsername, usernameError } = re
 const validEmail = email => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 const router = express.Router();
+router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
+const { mailConfigured, resetOrigin, sendAuthMail } = require('../services/authMail');
+const { issueChallenge, consumeChallenge } = require('../services/emailChallenges');
+const { getIO } = require('../socket');
+
+function disconnectSessions(userId) {
+    getIO()?.in(`direct:${userId}`).disconnectSockets(true);
+}
+
+function loginResult(user) {
+    const token = jwt.sign(
+        { id: user.id, email: user.email, role: user.role, version: user.sessionVersion },
+        process.env.JWT_SECRET, { expiresIn: '1h' }
+    );
+    return { message: 'Login successful', token, email: user.email };
+}
+
+function credentials(req, userId, success) {
+    return { userId, success, ip: req.ip || req.socket.remoteAddress, userAgent: req.headers['user-agent'] || 'Unknown' };
+}
+
+const identifier = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const verificationCode = value => typeof value === 'string' && /^\d{6}$/.test(value);
+
+async function sendCode(res, user, purpose, intent) {
+    if (!mailConfigured()) return res.status(503).json({ error: 'Почта временно недоступна.' });
+    const issue = await issueChallenge(user, purpose, intent);
+    if (!issue) return res.status(409).json({ error: 'Настройки аккаунта изменились. Попробуйте ещё раз.' });
+    if (issue.limited) return res.status(429).json({ error: 'Запросите новый код через минуту.' });
+    try {
+        await sendAuthMail({ to: user.email, subject: 'Код подтверждения микроблога',
+            text: `Код: ${issue.secret}. Он действует 5 минут. Если вы его не запрашивали, проигнорируйте письмо.` });
+    } catch {
+        return res.status(503).json({ error: 'Почта временно недоступна.' });
+    }
+    return res.status(202).json({ challengeId: issue.id, ...(purpose === 'login' && { userId: user.id }) });
+}
+
+let recoveryWindow = 0;
+let recoveryCount = 0;
+let recoveryPending = 0;
+
+async function sendReset(email, origin) {
+    const user = await User.findOne({ where: { email } });
+    if (!user?.emailVerifiedAt || user.isBanned) return;
+    const issue = await issueChallenge(user, 'reset');
+    if (!issue || issue.limited) return;
+    const link = `${origin}/reset-password#token=${user.id}.${issue.id}.${issue.secret}`;
+    await sendAuthMail({ to: user.email, subject: 'Сброс пароля в микроблоге',
+        text: `Ссылка действует 20 минут: ${link}\nЕсли вы не запрашивали сброс, проигнорируйте письмо.` });
+}
+
 
 /**
  * @swagger
@@ -169,6 +222,8 @@ router.post('/login', async (req, res) => {
             return res.status(403).json({ error: `Your account is banned. Reason: ${user.banReason}` });
         }
 
+        if (user.emailTwoFactor) return await sendCode(res, user, 'login');
+
         if (isLegacyHash(user.passwordHash)) {
             await User.update({ passwordHash: await hashPassword(user.email, password) }, {
                 where: { id: user.id, email: user.email, passwordHash: user.passwordHash }
@@ -178,17 +233,104 @@ router.post('/login', async (req, res) => {
 
         await LoginLog.create({ userId: user.id, ip, userAgent, success: true });
 
-        const token = jwt.sign(
-            { id: user.id, email: user.email, role: user.role },
-            process.env.JWT_SECRET,
-            { expiresIn: '1h' }
-        );
-
-        res.status(200).json({ message: "Login successful", token, email: user.email });
+        res.status(200).json(loginResult(user));
     } catch (error) {
         console.error("Login error:", error);
         res.status(500).json({ error: "Server error during login" });
     }
+});
+
+router.post('/login/code', async (req, res) => {
+    const { userId, challengeId, code } = req.body ?? {};
+    if (!Number.isInteger(userId) || userId < 1 || userId > 2147483647 ||
+        !identifier(challengeId) || !verificationCode(code)) {
+        return res.status(400).json({ error: 'Введите шестизначный код.' });
+    }
+    const result = await consumeChallenge(userId, 'login', challengeId, code, async (user, transaction) => {
+        if (!user.emailTwoFactor || user.lockUntil > new Date()) return null;
+        await user.update({ failedLoginAttempts: 0, lockUntil: null }, { transaction });
+        await LoginLog.create(credentials(req, user.id, true), { transaction });
+        return loginResult(user);
+    });
+    if (!result) return res.status(400).json({ error: 'Код неверный или срок его действия истёк.' });
+    return res.json(result);
+});
+
+router.get('/email-security', verifyToken, (req, res) => {
+    res.json({ verified: Boolean(req.account.emailVerifiedAt), enabled: req.account.emailTwoFactor, mailAvailable: mailConfigured() });
+});
+
+router.post('/email-security', verifyToken, async (req, res) => {
+    const { intent, password } = req.body ?? {};
+    const user = req.account;
+    if (user.isBanned || !['verify', 'enable', 'disable'].includes(intent) ||
+        (intent === 'disable') !== user.emailTwoFactor) return res.sendStatus(400);
+    if (typeof password !== 'string' || password.length > 1024 ||
+        !(await verifyPassword(user.email, password, user.passwordHash))) {
+        return res.status(401).json({ error: 'Invalid password' });
+    }
+    return sendCode(res, user, 'settings', intent);
+});
+
+router.post('/email-security/confirm', verifyToken, async (req, res) => {
+    const { challengeId, code } = req.body ?? {};
+    if (!identifier(challengeId) || !verificationCode(code)) {
+        return res.status(400).json({ error: 'Введите шестизначный код.' });
+    }
+    const result = await consumeChallenge(req.account.id, 'settings', challengeId, code, async (user, transaction, intent) => {
+        if (user.sessionVersion !== req.account.sessionVersion) return null;
+        const enabled = intent === 'verify' ? user.emailTwoFactor : intent === 'enable';
+        const reauthenticate = enabled !== user.emailTwoFactor;
+        const changes = { emailVerifiedAt: user.emailVerifiedAt ?? new Date(), emailTwoFactor: enabled };
+        if (reauthenticate) {
+            changes.sessionVersion = user.sessionVersion + 1;
+            changes.emailChallenges = {};
+        }
+        await user.update(changes, { transaction });
+        return { verified: true, enabled, reauthenticate };
+    });
+    if (!result) return res.status(400).json({ error: 'Код неверный или срок его действия истёк.' });
+    if (result.reauthenticate) disconnectSessions(req.account.id);
+    return res.json(result);
+});
+
+router.post('/forgot-password', (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const origin = resetOrigin();
+    if (Date.now() >= recoveryWindow) {
+        recoveryWindow = Date.now() + 60_000;
+        recoveryCount = 0;
+    }
+    if (validEmail(email) && origin && mailConfigured() && recoveryCount < 60 && recoveryPending < 6) {
+        recoveryCount++;
+        recoveryPending++;
+        void sendReset(email, origin).catch(() => console.warn('Password reset delivery failed'))
+            .finally(() => { recoveryPending--; });
+    }
+    res.sendStatus(202);
+});
+
+router.post('/reset-password', async (req, res) => {
+    const { token, password } = req.body ?? {};
+    const parts = typeof token === 'string' && /^(\d{1,10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(token);
+    const userId = Number(parts?.[1]);
+    if (!parts || userId < 1 || userId > 2147483647) {
+        return res.status(400).json({ error: 'Ссылка для сброса пароля недействительна.' });
+    }
+    if (!isPasswordComplex(password)) {
+        return res.status(400).json({ error: 'New password does not meet security requirements.' });
+    }
+    const result = await consumeChallenge(userId, 'reset', parts[2], parts[3], async (user, transaction) => {
+        if (!user.emailVerifiedAt) return null;
+        await user.update({
+            passwordHash: await hashPassword(user.email, password), emailChallenges: {},
+            sessionVersion: user.sessionVersion + 1, failedLoginAttempts: 0, lockUntil: null
+        }, { transaction });
+        return true;
+    });
+    if (!result) return res.status(400).json({ error: 'Ссылка для сброса пароля недействительна.' });
+    disconnectSessions(userId);
+    return res.sendStatus(204);
 });
 
 /**
@@ -250,11 +392,13 @@ router.post('/change-password', verifyToken, async (req, res) => {
             });
         }
 
-        const [updated] = await User.update({ passwordHash: await hashPassword(user.email, newPassword) }, {
-            where: { id: user.id, email: user.email, passwordHash: user.passwordHash }
+        const [updated] = await User.update({ passwordHash: await hashPassword(user.email, newPassword), emailChallenges: {},
+            sessionVersion: user.sessionVersion + 1 }, {
+            where: { id: user.id, email: user.email, passwordHash: user.passwordHash, sessionVersion: user.sessionVersion }
         });
         if (!updated) return res.status(409).json({ error: "Account changed. Try again." });
 
+        disconnectSessions(user.id);
         res.status(200).json({ message: "Password successfully changed" });
     } catch (error) {
         console.error("Password change error:", error);
@@ -317,16 +461,20 @@ router.post('/change-email', verifyToken, async (req, res) => {
             return res.status(401).json({ error: "Invalid password" });
         }
 
+        if (user.emailTwoFactor) return res.status(409).json({ error: 'Перед сменой почты отключите вход по коду.' });
+
         const emailExists = await User.findOne({ where: { email: newEmail } });
         if (emailExists && emailExists.id !== user.id) {
             return res.status(400).json({ error: "Email already in use" });
         }
 
-        const [updated] = await User.update({ email: newEmail, passwordHash: await hashPassword(newEmail, password) }, {
-            where: { id: user.id, email: user.email, passwordHash: user.passwordHash }
+        const [updated] = await User.update({ email: newEmail, passwordHash: await hashPassword(newEmail, password),
+            emailVerifiedAt: null, emailChallenges: {}, sessionVersion: user.sessionVersion + 1 }, {
+            where: { id: user.id, email: user.email, passwordHash: user.passwordHash, sessionVersion: user.sessionVersion }
         });
         if (!updated) return res.status(409).json({ error: "Account changed. Try again." });
 
+        disconnectSessions(user.id);
         res.status(200).json({ message: "Email successfully updated" });
     } catch (error) {
         if (error.name === 'SequelizeUniqueConstraintError') {

@@ -306,7 +306,7 @@ router.get('/', (req, res, next) => {
             if (!author) whereClause.author = { [Op.in]: subscribed };
         }
 
-        const user = req.user ?? getUserFromToken(req);
+        const user = req.user ?? await getUserFromToken(req);
         if (user && (!author || advanced)) {
             const mutes = await Mute.findAll({
                 where: { userId: user.id },
@@ -469,7 +469,7 @@ router.get('/:id', async (req, res) => {
             return res.status(404).json({ error: "Tweet not found" });
         }
         
-        const user = getUserFromToken(req);
+        const user = await getUserFromToken(req);
         const liked = user && await Like.findOne({ where: { userId: user.id, tweetId: tweet.id }, attributes: ['id'] });
         const [post] = await publicPosts([tweet]);
         res.status(200).json({ ...post, liked: Boolean(liked) });

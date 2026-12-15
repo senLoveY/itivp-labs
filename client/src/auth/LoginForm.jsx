@@ -1,6 +1,8 @@
 import { usePreferences } from '../preferences/context';
 import { useState } from 'react';
-import { loginAPI, registerAPI } from '../api';
+import { Link } from 'react-router-dom';
+import EmailCodeField from './EmailCodeField';
+import { loginAPI, registerAPI, loginByEmailCodeAPI } from '../api';
 import { clearCache } from '../cache';
 
 const REGISTRATION_PASSWORD_LIMIT = 72;
@@ -14,6 +16,8 @@ function LoginForm({ onLogin }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isRegister, setIsRegister] = useState(false);
+  const [challenge, setChallenge] = useState(null);
+  const [code, setCode] = useState('');
 
   const emailLimit = isRegister ? 254 : 255;
   // Older accounts could use passwords longer than the current registration limit.
@@ -30,15 +34,58 @@ function LoginForm({ onLogin }) {
       if (isRegister) {
         await registerAPI(email, username, password);
       }
-      const res = await loginAPI(email, password);
-      localStorage.setItem('token', res.data.token);
-      clearCache();
-      onLogin(res.data.token);
+      const { data } = await loginAPI(email, password);
+      if (data.challengeId) {
+        setPassword('');
+        setChallenge({ challengeId: data.challengeId, userId: data.userId });
+      } else {
+        finishLogin(data.token);
+      }
     } catch (err) {
       setError(err.response?.data?.error || t('Сервер недоступен'));
     } finally {
       setLoading(false);
     }
+  }
+
+  function finishLogin(token) {
+    localStorage.setItem('token', token);
+    clearCache();
+    onLogin(token);
+  }
+
+  async function submitCode(event) {
+    event.preventDefault();
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      const { data } = await loginByEmailCodeAPI(challenge, code);
+      finishLogin(data.token);
+    } catch (requestError) {
+      setError(requestError.response?.data?.error || 'Сервер недоступен');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (challenge) {
+    return (
+      <div className="login">
+        <h1>{t('Подтверждение входа')}</h1>
+        <p className="hint">{t('Код отправлен на вашу почту и действует 5 минут.')}</p>
+        <form className="form login-form" onSubmit={submitCode}>
+          <EmailCodeField code={code} onChange={setCode} />
+          <button type="submit" className="btn-main" disabled={loading || code.length !== 6}>{t('Войти')}</button>
+        </form>
+        {error && <p className="error" role="alert">{t(error)}</p>}
+        <button type="button" disabled={loading} onClick={() => {
+          setChallenge(null);
+          setCode('');
+          setError('');
+        }}>{t('Вернуться ко входу')}</button>
+      </div>
+    );
   }
 
   return (
@@ -99,6 +146,7 @@ function LoginForm({ onLogin }) {
       </form>
 
       {error && <p className="error">{t(error)}</p>}
+      {!isRegister && <Link to="/forgot-password">{t('Забыли пароль?')}</Link>}
 
       <p className="hint">
         {isRegister ? t('Уже есть аккаунт?') + ' ' : t('Нет аккаунта?') + ' '}

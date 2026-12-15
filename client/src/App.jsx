@@ -10,6 +10,7 @@ import ChatDraftsProvider from './messages/ChatDraftsProvider';
 import { useUnreadChats } from './messages/useMessageRefresh';
 import { getSearchFilters, getSearchQuery, searchType, searchURL } from './search/query';
 import LoginForm from './auth/LoginForm';
+import PasswordRecovery from './auth/PasswordRecovery';
 import { PostClockProvider } from './feed/PostTime';
 import TweetList from './feed/TweetList';
 import FeedPage from './feed/FeedPage';
@@ -193,6 +194,8 @@ function Workspace({ user, token, setToken }) {
     <PostClockProvider>
       <TabTitle signedIn={Boolean(user)} unread={notifications.unread + unreadChats} />
       <Routes>
+        <Route path="/forgot-password" element={<PasswordRecovery key="forgot" />} />
+        <Route path="/reset-password" element={<PasswordRecovery key="reset" reset />} />
         <Route path="/login" element={user ? <Navigate to="/tweets" replace /> : <LoginForm onLogin={handleLogin} />} />
         <Route element={<PrivateRoute user={user} />}>
           <Route element={

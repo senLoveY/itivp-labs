@@ -19,6 +19,10 @@ module.exports = (sequelize, DataTypes) => {
       allowNull: false,
       unique: true
     },
+    emailVerifiedAt: DataTypes.DATE,
+    emailTwoFactor: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    sessionVersion: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    emailChallenges: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     username: { type: DataTypes.STRING(24), allowNull: false, unique: true },
     status: { type: DataTypes.STRING(120), allowNull: false, defaultValue: '' },
     avatar: DataTypes.JSONB,

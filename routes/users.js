@@ -130,7 +130,7 @@ router.get('/users/profile', async (req, res, next) => {
         const account = await User.findOne({ where: { username }, attributes: ['id', 'username', 'status', 'avatar'] });
         if (!account) return res.sendStatus(404);
 
-        const viewer = getUserFromToken(req);
+        const viewer = await getUserFromToken(req);
         const [followersCount, followingCount, subscription, muted] = await Promise.all([
             Follow.count({ where: { followingId: account.id } }),
             Follow.count({ where: { followerId: account.id } }),
