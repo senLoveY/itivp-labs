@@ -32,6 +32,21 @@
   justify-content: flex-end;
 }
 
+.assistant-retry {
+  white-space: nowrap;
+}
+
+.assistant-retry-countdown[data-finished='true'] {
+  visibility: hidden;
+}
+
+.assistant-retry-seconds {
+  display: inline-block;
+  min-inline-size: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
 .post-assistant .assistant-regenerate {
   display: inline-flex;
   align-items: center;

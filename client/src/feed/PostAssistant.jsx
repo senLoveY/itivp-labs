@@ -32,8 +32,13 @@ function RetryButton({ retryAt, onRetry }) {
   }, [retryAt]);
 
   return (
-    <button type="button" className="btn-main btn-pill" disabled={seconds > 0} onClick={onRetry}>
-      {t('Повторить')}{seconds > 0 && ' · ' + seconds + ' ' + t('сек.')}
+    <button type="button" className="btn-main btn-pill assistant-retry" disabled={seconds > 0} onClick={onRetry}>
+      {t('Повторить')}
+      {!!retryAt && (
+        <span className="assistant-retry-countdown" data-finished={seconds === 0}>
+          {' · '}<span className="assistant-retry-seconds">{seconds}</span>{' '}{t('сек.')}
+        </span>
+      )}
     </button>
   );
 }
