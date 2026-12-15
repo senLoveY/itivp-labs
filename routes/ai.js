@@ -1,6 +1,6 @@
 const express = require('express');
 const { verifyToken, isNotBanned } = require('../middleware/auth');
-const { generateSuggestion, isValidRequest } = require('../services/postAssist');
+const { generateSuggestion, isValidRequest, InvalidSuggestionError } = require('../services/postAssist');
 
 const stats = require('../services/postAssistStats');
 
@@ -82,14 +82,16 @@ router.post('/post-assist', verifyToken, isNotBanned, express.json({ limit: '16k
             return res.status(status).json({ error: 'Помощник пока недоступен.' });
         }
         return res.json(result.suggestion);
-    } catch {
+    } catch (error) {
         if (client.signal.aborted) {
             status = 499;
             return;
         }
         status = timeout.aborted ? 504 : 502;
         return res.status(status).json({
-            error: timeout.aborted ? 'Помощник долго отвечает. Попробуйте ещё раз.' : 'Не удалось получить подсказку.'
+            error: timeout.aborted ? 'Помощник долго отвечает. Попробуйте ещё раз.' :
+                error instanceof InvalidSuggestionError ? 'Не удалось проверить подсказку. Попробуйте ещё раз.' :
+                    'Не удалось получить подсказку.'
         });
     } finally {
         pending.delete(accountId);

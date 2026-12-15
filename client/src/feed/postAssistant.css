@@ -40,11 +40,17 @@
   visibility: hidden;
 }
 
-.assistant-retry-seconds {
-  display: inline-block;
-  min-inline-size: 4ch;
+.assistant-retry-time {
+  display: inline-grid;
   font-variant-numeric: tabular-nums;
-  text-align: end;
+}
+
+.assistant-retry-time > span {
+  grid-area: 1 / 1;
+}
+
+.assistant-retry-time > [aria-hidden] {
+  visibility: hidden;
 }
 
 .post-assistant .assistant-regenerate {

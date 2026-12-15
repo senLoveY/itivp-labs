@@ -36,7 +36,11 @@ function RetryButton({ retryAt, onRetry }) {
       {t('Повторить')}
       {!!retryAt && (
         <span className="assistant-retry-countdown" data-finished={seconds === 0}>
-          {' · '}<span className="assistant-retry-seconds">{seconds}</span>{' '}{t('сек.')}
+          {' · '}
+          <span className="assistant-retry-time">
+            <span aria-hidden="true">0000 {t('сек.')}</span>
+            <span>{seconds} {t('сек.')}</span>
+          </span>
         </span>
       )}
     </button>

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { generateSuggestion, isValidRequest } = require('../services/postAssist');
+const { generateSuggestion, isValidRequest, InvalidSuggestionError } = require('../services/postAssist');
 const changedDetails = require('../services/postAssistChecks');
 const stats = require('../services/postAssistStats');
 
@@ -22,12 +22,16 @@ test('accepts only supported actions and nonblank drafts up to 2000 code units',
     assert.ok(!isValidRequest({ action: 'tags', text: 'hello', extra: true }));
 });
 
-test('flags changed price, date, missing time and mention on shortening', async t => {
+test('allows shortening to omit details but rejects invented details', async t => {
     const text = 'Встреча в Минске 15 марта в 16:00, вход 20 рублей. Подробности у @organizer.';
-    const result = 'Встреча в Минске 16 апреля, вход 30 рублей.';
+    const ask = () => generateSuggestion({ action: 'shorten', text });
+    let result = 'Встреча в Минске 15 марта.';
     t.mock.method(global, 'fetch', async () => completion({ text: result }));
-    const response = await generateSuggestion({ action: 'shorten', text });
-    assert.deepEqual(response.suggestion, { text: result, warnings: ['mentions', 'numbers', 'dates'] });
+    assert.deepEqual((await ask()).suggestion, { text: result, warnings: ['mentions', 'numbers'] });
+    for (const invalid of ['Встреча 16 марта.', 'Встреча в апреле.', 'Встреча у @stranger.', 'См. https://example.org']) {
+        result = invalid;
+        await assert.rejects(ask, InvalidSuggestionError);
+    }
 });
 
 test('compares details in both languages and ignores surrounding punctuation', () => {
@@ -50,12 +54,28 @@ test('proofreading can preserve a long draft and reports token usage separately'
         const { messages } = JSON.parse(options.body);
         assert.equal(messages.length, 2);
         assert.deepEqual(messages[1], { role: 'user', content: text });
-        return completion({ text });
+        return completion({ edits: [] });
     });
     const onUsage = value => { tokens = value; };
     const result = await generateSuggestion({ action: 'proofread', text, onUsage });
     assert.deepEqual(result, { suggestion: { text } });
     assert.equal(tokens, 123);
+});
+
+test('applies local proofreading edits and rejects ambiguous, overlapping or excessive replacements', async t => {
+    const text = 'Превет, друг! Мы идём в парк. В парк идти недолго.';
+    const ask = () => generateSuggestion({ action: 'proofread', text });
+    let result = { edits: [{ original: 'Превет', replacement: 'Привет' }] };
+    t.mock.method(global, 'fetch', async () => completion(result));
+    assert.equal((await ask()).suggestion.text, text.replace('Превет', 'Привет'));
+    const invalid = [
+        { text: 'Полностью другой текст' },
+        { edits: [{ original: 'парк', replacement: 'сквер' }] },
+        { edits: [{ original: 'Превет', replacement: 'Привет' }, { original: 'вет,', replacement: 'вит,' }] },
+        { edits: [{ original: 'Превет, друг!', replacement: 'Новый текст про погоду.' }] },
+        { edits: [{ original: 'Превет', replacement: 'Превет @new' }] }
+    ];
+    for (result of invalid) await assert.rejects(ask);
 });
 
 test('rewrite accepts a new wording but rejects oversized drafts and unexpected fields', async t => {
@@ -86,6 +106,11 @@ test('normalizes and deduplicates tags', async t => {
     t.mock.method(global, 'fetch', async () => completion({ tags: ['#Минск', 'минск', '##город'] }));
     const { suggestion } = await generateSuggestion({ action: 'tags', text: 'Минск' });
     assert.deepEqual(suggestion.tags, ['#минск', '#город']);
+});
+
+test('rejects tags with punctuation or URL characters', async t => {
+    t.mock.method(global, 'fetch', async () => completion({ tags: ['#https://example.org'] }));
+    await assert.rejects(() => generateSuggestion({ action: 'tags', text: 'Минск' }));
 });
 
 test('propagates the provider waiting period without a second request', async t => {
