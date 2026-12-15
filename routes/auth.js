@@ -12,6 +12,7 @@ const router = express.Router();
 router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 const { mailConfigured, resetOrigin, sendAuthMail } = require('../services/authMail');
+const { verificationEmail, passwordResetEmail } = require('../services/authMailTemplates');
 const { issueChallenge, consumeChallenge } = require('../services/emailChallenges');
 const { getIO } = require('../socket');
 
@@ -40,8 +41,7 @@ async function sendCode(res, user, purpose, intent) {
     if (!issue) return res.status(409).json({ error: 'Настройки аккаунта изменились. Попробуйте ещё раз.' });
     if (issue.limited) return res.status(429).json({ error: 'Запросите новый код через минуту.' });
     try {
-        await sendAuthMail({ to: user.email, subject: 'Код подтверждения микроблога',
-            text: `Код: ${issue.secret}. Он действует 5 минут. Если вы его не запрашивали, проигнорируйте письмо.` });
+        await sendAuthMail({ to: user.email, ...verificationEmail(issue.secret, purpose === 'login' ? 'login' : intent) });
     } catch {
         return res.status(503).json({ error: 'Почта временно недоступна.' });
     }
@@ -58,8 +58,7 @@ async function sendReset(email, origin) {
     const issue = await issueChallenge(user, 'reset');
     if (!issue || issue.limited) return;
     const link = `${origin}/reset-password#token=${user.id}.${issue.id}.${issue.secret}`;
-    await sendAuthMail({ to: user.email, subject: 'Сброс пароля в микроблоге',
-        text: `Ссылка действует 20 минут: ${link}\nЕсли вы не запрашивали сброс, проигнорируйте письмо.` });
+    await sendAuthMail({ to: user.email, ...passwordResetEmail(link) });
 }
 
 
