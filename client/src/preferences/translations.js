@@ -504,6 +504,7 @@ export const english = {
   'Слишком много запросов. Попробуйте чуть позже.': 'Too many requests. Try again shortly.',
   'Помощник долго отвечает. Попробуйте ещё раз.': 'The writing assistant took too long to respond. Try again.',
   'Не удалось получить подсказку.': 'Could not get a suggestion.',
+  'Не удалось проверить подсказку. Попробуйте ещё раз.': 'Could not verify the suggestion. Please try again.',
   'Слишком большой запрос к помощнику.': 'The request to the writing assistant is too large.',
   'Получено лайков': 'Likes received',
   'Лайков на пост': 'Likes per post',
